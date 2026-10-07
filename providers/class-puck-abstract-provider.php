@@ -1,0 +1,161 @@
+<?php
+/**
+ * Abstract Git Provider
+ *
+ * Implements shared HTTP handling, SSL verification rules, rate-limit tracking,
+ * and error normalization across all provider drivers.
+ *
+ * @package Puck_Push_Pull
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+abstract class Puck_Abstract_Provider implements Puck_Git_Provider_Interface {
+
+	/**
+	 * Default HTTP request timeout in seconds.
+	 */
+	const HTTP_TIMEOUT = 35;
+
+	/**
+	 * Makes an authenticated HTTP GET request.
+	 *
+	 * @param string $url Target endpoint.
+	 * @param array  $headers Additional headers.
+	 * @return array|WP_Error Response or WP_Error.
+	 */
+	protected function http_get( $url, array $headers = array() ) {
+		$args = array(
+			'timeout'     => self::HTTP_TIMEOUT,
+			'redirection' => 5,
+			'headers'     => array_merge( $this->get_default_headers(), $headers ),
+			'sslverify'   => $this->should_verify_ssl( $url ),
+		);
+
+		$response = wp_remote_get( $url, $args );
+		return $this->handle_response( $response, $url );
+	}
+
+	/**
+	 * Makes an authenticated HTTP POST or PUT request.
+	 *
+	 * @param string       $url Target endpoint.
+	 * @param array|string $body Request body (raw JSON or array).
+	 * @param array        $headers Additional headers.
+	 * @param string       $method 'POST', 'PUT', 'PATCH'.
+	 * @return array|WP_Error
+	 */
+	protected function http_request( $url, $body, array $headers = array(), $method = 'POST' ) {
+		$args = array(
+			'method'      => $method,
+			'timeout'     => self::HTTP_TIMEOUT,
+			'redirection' => 5,
+			'headers'     => array_merge( $this->get_default_headers(), $headers ),
+			'body'        => is_array( $body ) ? wp_json_encode( $body ) : $body,
+			'sslverify'   => $this->should_verify_ssl( $url ),
+		);
+
+		$response = wp_remote_request( $url, $args );
+		return $this->handle_response( $response, $url );
+	}
+
+	/**
+	 * Default User-Agent and Accept headers.
+	 *
+	 * @return array
+	 */
+	protected function get_default_headers() {
+		return array(
+			'User-Agent' => 'Puck-Push-Pull/' . PUCK_VERSION . ' (WordPress; +' . home_url() . ')',
+			'Accept'     => 'application/json',
+		);
+	}
+
+	/**
+	 * Determines whether SSL verification should be enforced.
+	 *
+	 * @param string $url Target URL.
+	 * @return bool
+	 */
+	protected function should_verify_ssl( $url ) {
+		// Allow local development domains to bypass SSL checks if configured.
+		if ( defined( 'PUCK_DISABLE_SSL_VERIFY' ) && PUCK_DISABLE_SSL_VERIFY ) {
+			return false;
+		}
+
+		$host = wp_parse_url( $url, PHP_URL_HOST );
+		if ( $host && preg_match( '/\.(local|test|localhost|localdomain)$/i', $host ) ) {
+			return false;
+		}
+
+		return true;
+	}
+
+	/**
+	 * Standardizes and validates an HTTP response.
+	 *
+	 * @param array|WP_Error $response Result from wp_remote_*.
+	 * @param string         $url Request URL.
+	 * @return array|WP_Error Decoded JSON body on 2xx, or WP_Error.
+	 */
+	protected function handle_response( $response, $url ) {
+		if ( is_wp_error( $response ) ) {
+			return $response;
+		}
+
+		$code    = wp_remote_retrieve_response_code( $response );
+		$body    = wp_remote_retrieve_body( $response );
+		$headers = wp_remote_retrieve_headers( $response );
+
+		// Track rate limits if provider emitted them.
+		$this->record_rate_limits( $headers );
+
+		$decoded = json_decode( $body, true );
+
+		if ( $code >= 200 && $code < 300 ) {
+			return is_array( $decoded ) ? $decoded : array( 'raw' => $body );
+		}
+
+		$error_message = sprintf( 'HTTP %d error when communicating with provider API.', $code );
+		if ( is_array( $decoded ) ) {
+			if ( ! empty( $decoded['message'] ) ) {
+				$error_message = $decoded['message'];
+			} elseif ( ! empty( $decoded['error'] ) ) {
+				$error_message = is_string( $decoded['error'] ) ? $decoded['error'] : wp_json_encode( $decoded['error'] );
+			}
+		}
+
+		return new WP_Error( 'puck_http_' . $code, $error_message, array(
+			'status'  => $code,
+			'url'     => $url,
+			'headers' => $headers,
+		) );
+	}
+
+	/**
+	 * Inspects rate limit headers and stores in transient if close to depletion.
+	 *
+	 * @param array $headers Response headers.
+	 */
+	protected function record_rate_limits( $headers ) {
+		$remaining = null;
+		$reset     = null;
+
+		if ( isset( $headers['x-ratelimit-remaining'] ) ) {
+			$remaining = (int) $headers['x-ratelimit-remaining'];
+		} elseif ( isset( $headers['ratelimit-remaining'] ) ) {
+			$remaining = (int) $headers['ratelimit-remaining'];
+		}
+
+		if ( isset( $headers['x-ratelimit-reset'] ) ) {
+			$reset = (int) $headers['x-ratelimit-reset'];
+		}
+
+		if ( null !== $remaining && $remaining < 10 ) {
+			set_transient( 'puck_rate_warning_' . $this->get_id(), array(
+				'remaining' => $remaining,
+				'reset_at'  => $reset,
+			), 300 );
+		}
+	}
+}

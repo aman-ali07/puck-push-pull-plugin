@@ -1,0 +1,119 @@
+<?php
+/**
+ * Folder Normalizer
+ *
+ * Implements the upgrader_source_selection filter to normalize the dynamic,
+ * commit-stamped directory names created by Git providers (e.g. repo-main-91fc8ac)
+ * into the exact target theme or plugin slug.
+ *
+ * @package Puck_Push_Pull
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+class Puck_Folder_Normalizer {
+
+	/**
+	 * Repository registry instance.
+	 *
+	 * @var Puck_Repository_Registry
+	 */
+	protected $registry;
+
+	public function __construct( Puck_Repository_Registry $registry ) {
+		$this->registry = $registry;
+	}
+
+	/**
+	 * Registers upgrader filters.
+	 */
+	public function register_hooks() {
+		add_filter( 'upgrader_source_selection', array( $this, 'normalize_source_folder' ), 10, 4 );
+	}
+
+	/**
+	 * Filters source selection directory during unzipping.
+	 *
+	 * @param string      $source File source location.
+	 * @param string      $remote_source Remote source location.
+	 * @param WP_Upgrader $upgrader Upgrader instance.
+	 * @param array       $hook_extra Hook context metadata.
+	 * @return string Corrected source path or WP_Error.
+	 */
+	public function normalize_source_folder( $source, $remote_source, $upgrader, $hook_extra = array() ) {
+		global $wp_filesystem;
+
+		$target_slug = $this->resolve_target_slug( $hook_extra );
+		if ( empty( $target_slug ) ) {
+			return $source; // Not an entity managed by Puck Push & Pull.
+		}
+
+		$source_dir_name = basename( untrailingslashit( $source ) );
+		$corrected_source = trailingslashit( $remote_source ) . $target_slug . '/';
+
+		// If extracted folder already matches slug, nothing to rename.
+		if ( $source === $corrected_source || $source_dir_name === $target_slug ) {
+			return $source;
+		}
+
+		// Ensure WP_Filesystem is ready.
+		if ( ! $wp_filesystem ) {
+			require_once ABSPATH . 'wp-admin/includes/file.php';
+			WP_Filesystem();
+		}
+
+		if ( $wp_filesystem->exists( $corrected_source ) ) {
+			$wp_filesystem->delete( $corrected_source, true );
+		}
+
+		$moved = $wp_filesystem->move( $source, $corrected_source );
+		if ( $moved ) {
+			return $corrected_source;
+		}
+
+		return $source;
+	}
+
+	/**
+	 * Determines target slug from upgrader hook extra parameters.
+	 *
+	 * @param array $hook_extra
+	 * @return string|null
+	 */
+	protected function resolve_target_slug( array $hook_extra ) {
+		// Themes.
+		if ( ! empty( $hook_extra['theme'] ) ) {
+			$repo = $this->registry->get_by_slug( $hook_extra['theme'], 'theme' );
+			if ( $repo ) {
+				return $repo['slug'];
+			}
+		}
+
+		// Plugins.
+		if ( ! empty( $hook_extra['plugin'] ) ) {
+			$slug = dirname( $hook_extra['plugin'] );
+			if ( '.' === $slug ) {
+				$slug = basename( $hook_extra['plugin'], '.php' );
+			}
+			$repo = $this->registry->get_by_slug( $slug, 'plugin' );
+			if ( $repo ) {
+				return $repo['slug'];
+			}
+
+			// Fallback: check all registered plugins against resolve_plugin_file.
+			$all_plugins = $this->registry->get_by_type( 'plugin' );
+			foreach ( $all_plugins as $r ) {
+				if ( $this->registry->resolve_plugin_file( $r ) === $hook_extra['plugin'] ) {
+					return $r['slug'];
+				}
+			}
+		}
+
+		// Check custom Puck context if passed directly.
+		if ( ! empty( $hook_extra['puck_slug'] ) ) {
+			return $hook_extra['puck_slug'];
+		}
+
+		return null;
+	}
+}

@@ -1,0 +1,78 @@
+# ==============================================================================
+# Git Ignore Rules for Puck Push & Pull (WP GitSync Pro)
+# ==============================================================================
+
+# Internal Specifications & Documentation
+prd
+trd
+prd/
+trd/
+prd.md
+trd.md
+*prd*
+*trd*
+docs/internal/
+
+# Operating System Files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+[Dd]esktop.ini
+
+# Editor & IDE Directories and Files
+.vscode/
+!.vscode/extensions.json
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw[op]
+*.sublime-project
+*.sublime-workspace
+*~
+
+# Environment & Sensitive Credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.cert
+*.crt
+id_rsa*
+id_ed25519*
+
+# Logs, Dumps & Temp Files
+*.log
+debug.log
+error_log
+tmp/
+temp/
+*.tmp
+*.bak
+*.old
+
+# Dependencies & Build Artifacts
+node_modules/
+vendor/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json
+composer.lock
+
+# Archives & Distribution Bundles
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.rar
+
+# Local Deployment / SFTP Configuration
+sftp-config.json
+deployment-config.json

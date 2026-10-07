@@ -1,0 +1,338 @@
+<?php
+/**
+ * GitHub Provider Driver
+ *
+ * Implements full GitHub API v3 integration:
+ * - Public and Private repository archive downloads
+ * - Codeload 302 redirect authorization header stripping
+ * - Atomic multi-file commits via Git Data API (Blobs, Trees, Commits, Refs)
+ * - HMAC-SHA256 webhook signature verification
+ *
+ * @package Puck_Push_Pull
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+class Puck_Provider_GitHub extends Puck_Abstract_Provider {
+
+	public function get_id() {
+		return 'github';
+	}
+
+	public function get_name() {
+		return 'GitHub';
+	}
+
+	/**
+	 * Resolves API base URL (GitHub.com or GitHub Enterprise Server).
+	 *
+	 * @param array $config Repository config.
+	 * @return string
+	 */
+	protected function get_api_base( array $config ) {
+		if ( ! empty( $config['metadata']['enterprise_url'] ) ) {
+			return untrailingslashit( $config['metadata']['enterprise_url'] ) . '/api/v3';
+		}
+		return 'https://api.github.com';
+	}
+
+	/**
+	 * Generates authentication headers.
+	 *
+	 * @param array $config
+	 * @return array
+	 */
+	protected function get_auth_headers( array $config ) {
+		$token = isset( $config['token'] ) ? $config['token'] : '';
+		if ( empty( $token ) && ! empty( $config['encrypted_token'] ) ) {
+			$token = Puck_Secret_Vault::decrypt( $config['encrypted_token'] );
+		}
+
+		$headers = array(
+			'Accept' => 'application/vnd.github.v3+json',
+		);
+
+		if ( ! empty( $token ) ) {
+			$headers['Authorization'] = 'Bearer ' . $token;
+		}
+
+		return $headers;
+	}
+
+	/**
+	 * Tests connection to GitHub repository.
+	 */
+	public function test_connection( array $config ) {
+		$base  = $this->get_api_base( $config );
+		$owner = $config['owner'];
+		$repo  = $config['repo_name'];
+		$url   = "{$base}/repos/{$owner}/{$repo}";
+
+		$response = $this->http_get( $url, $this->get_auth_headers( $config ) );
+
+		if ( is_wp_error( $response ) ) {
+			return array(
+				'success' => false,
+				'message' => $response->get_error_message(),
+			);
+		}
+
+		return array(
+			'success'   => true,
+			'message'   => sprintf( 'Successfully connected to %s/%s.', $owner, $repo ),
+			'repo_info' => array(
+				'default_branch' => isset( $response['default_branch'] ) ? $response['default_branch'] : 'main',
+				'private'        => ! empty( $response['private'] ),
+				'description'    => isset( $response['description'] ) ? $response['description'] : '',
+			),
+		);
+	}
+
+	/**
+	 * Fetches latest commit for a branch.
+	 */
+	public function get_branch_commit( array $config, string $branch = 'main' ) {
+		$base  = $this->get_api_base( $config );
+		$owner = $config['owner'];
+		$repo  = $config['repo_name'];
+		$url   = "{$base}/repos/{$owner}/{$repo}/commits/" . rawurlencode( $branch );
+
+		$response = $this->http_get( $url, $this->get_auth_headers( $config ) );
+		if ( is_wp_error( $response ) ) {
+			return $response;
+		}
+
+		return array(
+			'sha'       => isset( $response['sha'] ) ? $response['sha'] : '',
+			'message'   => isset( $response['commit']['message'] ) ? $response['commit']['message'] : '',
+			'author'    => isset( $response['commit']['author']['name'] ) ? $response['commit']['author']['name'] : '',
+			'timestamp' => isset( $response['commit']['author']['date'] ) ? strtotime( $response['commit']['author']['date'] ) : time(),
+		);
+	}
+
+	/**
+	 * Fetches latest semantically tagged release.
+	 */
+	public function get_latest_release( array $config ) {
+		$base  = $this->get_api_base( $config );
+		$owner = $config['owner'];
+		$repo  = $config['repo_name'];
+		$url   = "{$base}/repos/{$owner}/{$repo}/releases/latest";
+
+		$response = $this->http_get( $url, $this->get_auth_headers( $config ) );
+		if ( is_wp_error( $response ) ) {
+			return $response;
+		}
+
+		return array(
+			'tag_name'     => isset( $response['tag_name'] ) ? $response['tag_name'] : '',
+			'name'         => isset( $response['name'] ) ? $response['name'] : '',
+			'zipball_url'  => isset( $response['zipball_url'] ) ? $response['zipball_url'] : '',
+			'body'         => isset( $response['body'] ) ? $response['body'] : '',
+			'published_at' => isset( $response['published_at'] ) ? strtotime( $response['published_at'] ) : time(),
+		);
+	}
+
+	/**
+	 * Retrieves raw content of a specific remote file.
+	 */
+	public function get_file_content( array $config, string $file_path, string $branch = 'main' ) {
+		$base  = $this->get_api_base( $config );
+		$owner = $config['owner'];
+		$repo  = $config['repo_name'];
+		$url   = "{$base}/repos/{$owner}/{$repo}/contents/" . ltrim( $file_path, '/' ) . '?ref=' . rawurlencode( $branch );
+
+		$headers           = $this->get_auth_headers( $config );
+		$headers['Accept'] = 'application/vnd.github.v3.raw';
+
+		$response = $this->http_get( $url, $headers );
+		if ( is_wp_error( $response ) ) {
+			return $response;
+		}
+
+		return isset( $response['raw'] ) ? $response['raw'] : ( is_string( $response ) ? $response : '' );
+	}
+
+	/**
+	 * Returns archive download URL.
+	 */
+	public function get_archive_package( array $config, string $ref = 'main' ) {
+		$base  = $this->get_api_base( $config );
+		$owner = $config['owner'];
+		$repo  = $config['repo_name'];
+		$url   = "{$base}/repos/{$owner}/{$repo}/zipball/" . rawurlencode( $ref );
+
+		return array(
+			'url'     => $url,
+			'headers' => $this->get_auth_headers( $config ),
+		);
+	}
+
+	/**
+	 * Filters HTTP arguments during WordPress download_url routines.
+	 * Strips authorization headers on 302 redirects to codeload.github.com / AWS S3.
+	 */
+	public function filter_http_args( array $args, string $url, array $config ) {
+		$api_prefix = $this->get_api_base( $config );
+
+		// Inject authorization for api.github.com calls.
+		if ( 0 === strpos( $url, $api_prefix ) && false === strpos( $url, 'codeload.github.com' ) ) {
+			$token = isset( $config['token'] ) ? $config['token'] : '';
+			if ( empty( $token ) && ! empty( $config['encrypted_token'] ) ) {
+				$token = Puck_Secret_Vault::decrypt( $config['encrypted_token'] );
+			}
+
+			if ( ! empty( $token ) ) {
+				$args['headers']['Authorization'] = 'Bearer ' . $token;
+				$args['headers']['Accept']        = 'application/vnd.github.v3+json';
+			}
+		}
+
+		// CRITICAL: Strip Authorization header when redirected to codeload CDN or S3.
+		if ( false !== strpos( $url, 'codeload.github.com' ) || false !== strpos( $url, 's3.amazonaws.com' ) ) {
+			unset( $args['headers']['Authorization'] );
+		}
+
+		return $args;
+	}
+
+	/**
+	 * Cryptographically verifies GitHub Webhook signature.
+	 */
+	public function verify_webhook_signature( WP_REST_Request $request, string $secret ) {
+		$signature_header = $request->get_header( 'x-hub-signature-256' );
+		if ( empty( $signature_header ) ) {
+			return false;
+		}
+
+		$raw_payload = $request->get_body();
+		$expected    = 'sha256=' . hash_hmac( 'sha256', $raw_payload, $secret );
+
+		return hash_equals( $expected, $signature_header );
+	}
+
+	/**
+	 * Normalizes webhook payload.
+	 */
+	public function parse_webhook_payload( array $payload ) {
+		$ref    = isset( $payload['ref'] ) ? $payload['ref'] : '';
+		$branch = preg_replace( '#^refs/heads/#', '', $ref );
+
+		return array(
+			'ref'         => $ref,
+			'branch'      => $branch,
+			'after_sha'   => isset( $payload['after'] ) ? $payload['after'] : '',
+			'pusher_name' => isset( $payload['pusher']['name'] ) ? $payload['pusher']['name'] : '',
+			'commits'     => isset( $payload['commits'] ) ? (array) $payload['commits'] : array(),
+		);
+	}
+
+	/**
+	 * Commits and pushes one or more files via Git Data API.
+	 */
+	public function push_commit( array $config, array $files, string $message, string $branch = 'main' ) {
+		$base    = $this->get_api_base( $config );
+		$owner   = $config['owner'];
+		$repo    = $config['repo_name'];
+		$headers = $this->get_auth_headers( $config );
+
+		// 1. Get current commit of target branch.
+		$ref_url  = "{$base}/repos/{$owner}/{$repo}/git/ref/heads/" . rawurlencode( $branch );
+		$ref_data = $this->http_get( $ref_url, $headers );
+		if ( is_wp_error( $ref_data ) ) {
+			return $ref_data;
+		}
+
+		$parent_commit_sha = isset( $ref_data['object']['sha'] ) ? $ref_data['object']['sha'] : '';
+		if ( empty( $parent_commit_sha ) ) {
+			return new WP_Error( 'puck_ref_error', 'Could not locate HEAD commit for target branch.' );
+		}
+
+		// 2. Get base tree SHA.
+		$commit_url  = "{$base}/repos/{$owner}/{$repo}/git/commits/{$parent_commit_sha}";
+		$commit_data = $this->http_get( $commit_url, $headers );
+		if ( is_wp_error( $commit_data ) ) {
+			return $commit_data;
+		}
+
+		$base_tree_sha = isset( $commit_data['tree']['sha'] ) ? $commit_data['tree']['sha'] : '';
+
+		// 3. Create blobs and tree elements.
+		$tree_items = array();
+		foreach ( $files as $file ) {
+			$action = isset( $file['action'] ) ? $file['action'] : 'update';
+			$path   = ltrim( $file['path'], '/' );
+
+			if ( 'delete' === $action ) {
+				$tree_items[] = array(
+					'path' => $path,
+					'mode' => '100644',
+					'type' => 'blob',
+					'sha'  => null, // In GitHub API, null sha deletes file from tree.
+				);
+				continue;
+			}
+
+			// Create blob.
+			$blob_url      = "{$base}/repos/{$owner}/{$repo}/git/blobs";
+			$blob_response = $this->http_request( $blob_url, array(
+				'content'  => base64_encode( $file['content'] ),
+				'encoding' => 'base64',
+			), $headers, 'POST' );
+
+			if ( is_wp_error( $blob_response ) ) {
+				return $blob_response;
+			}
+
+			$tree_items[] = array(
+				'path' => $path,
+				'mode' => '100644',
+				'type' => 'blob',
+				'sha'  => $blob_response['sha'],
+			);
+		}
+
+		// 4. Create new tree.
+		$create_tree_url      = "{$base}/repos/{$owner}/{$repo}/git/trees";
+		$create_tree_response = $this->http_request( $create_tree_url, array(
+			'base_tree' => $base_tree_sha,
+			'tree'      => $tree_items,
+		), $headers, 'POST' );
+
+		if ( is_wp_error( $create_tree_response ) ) {
+			return $create_tree_response;
+		}
+
+		$new_tree_sha = $create_tree_response['sha'];
+
+		// 5. Create commit.
+		$create_commit_url      = "{$base}/repos/{$owner}/{$repo}/git/commits";
+		$create_commit_response = $this->http_request( $create_commit_url, array(
+			'message' => $message,
+			'tree'    => $new_tree_sha,
+			'parents' => array( $parent_commit_sha ),
+		), $headers, 'POST' );
+
+		if ( is_wp_error( $create_commit_response ) ) {
+			return $create_commit_response;
+		}
+
+		$new_commit_sha = $create_commit_response['sha'];
+
+		// 6. Update reference on branch.
+		$update_ref_url      = "{$base}/repos/{$owner}/{$repo}/git/refs/heads/" . rawurlencode( $branch );
+		$update_ref_response = $this->http_request( $update_ref_url, array(
+			'sha'   => $new_commit_sha,
+			'force' => false,
+		), $headers, 'PATCH' );
+
+		if ( is_wp_error( $update_ref_response ) ) {
+			return $update_ref_response;
+		}
+
+		return array(
+			'success'        => true,
+			'new_commit_sha' => $new_commit_sha,
+		);
+	}
+}

@@ -1,0 +1,182 @@
+<?php
+/**
+ * Main Plugin Container & Lifecycle Manager
+ *
+ * Singleton class that wires together all subsystems, provider drivers,
+ * REST routes, and admin interfaces.
+ *
+ * @package Puck_Push_Pull
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+final class Puck_Plugin {
+
+	/**
+	 * Singleton instance.
+	 *
+	 * @var Puck_Plugin|null
+	 */
+	private static $instance = null;
+
+	/**
+	 * Repository registry.
+	 *
+	 * @var Puck_Repository_Registry
+	 */
+	public $registry;
+
+	/**
+	 * Manifest scanner.
+	 *
+	 * @var Puck_Manifest_Scanner
+	 */
+	public $scanner;
+
+	/**
+	 * Backup manager.
+	 *
+	 * @var Puck_Backup_Manager
+	 */
+	public $backup_manager;
+
+	/**
+	 * Folder normalizer.
+	 *
+	 * @var Puck_Folder_Normalizer
+	 */
+	public $folder_normalizer;
+
+	/**
+	 * Silent upgrader.
+	 *
+	 * @var Puck_Silent_Upgrader
+	 */
+	public $silent_upgrader;
+
+	/**
+	 * Update manager.
+	 *
+	 * @var Puck_Update_Manager
+	 */
+	public $update_manager;
+
+	/**
+	 * Push manager.
+	 *
+	 * @var Puck_Push_Manager
+	 */
+	public $push_manager;
+
+	/**
+	 * Webhook controller.
+	 *
+	 * @var Puck_Webhook_Controller
+	 */
+	public $webhook_controller;
+
+	/**
+	 * Admin REST API.
+	 *
+	 * @var Puck_Rest_API
+	 */
+	public $rest_api;
+
+	/**
+	 * Admin screens controller.
+	 *
+	 * @var Puck_Admin
+	 */
+	public $admin;
+
+	/**
+	 * Registered Git providers.
+	 *
+	 * @var array<string, Puck_Git_Provider_Interface>
+	 */
+	protected $providers = array();
+
+	/**
+	 * Access singleton instance.
+	 *
+	 * @return Puck_Plugin
+	 */
+	public static function instance() {
+		if ( null === self::$instance ) {
+			self::$instance = new self();
+			self::$instance->boot();
+		}
+
+		return self::$instance;
+	}
+
+	/**
+	 * Boots all subsystems and registers hooks.
+	 */
+	private function boot() {
+		// Initialize Core Services.
+		$this->registry          = new Puck_Repository_Registry();
+		$this->scanner           = new Puck_Manifest_Scanner();
+		$this->backup_manager    = new Puck_Backup_Manager();
+		$this->folder_normalizer = new Puck_Folder_Normalizer( $this->registry );
+		$this->silent_upgrader   = new Puck_Silent_Upgrader( $this->registry, $this->backup_manager );
+		$this->update_manager    = new Puck_Update_Manager( $this->registry );
+		$this->push_manager      = new Puck_Push_Manager( $this->registry, $this->scanner );
+		$this->webhook_controller= new Puck_Webhook_Controller( $this->registry, $this->silent_upgrader );
+		$this->rest_api          = new Puck_Rest_API( $this->registry, $this->push_manager, $this->silent_upgrader, $this->backup_manager );
+		$this->admin             = new Puck_Admin( $this->registry, $this->push_manager, $this->update_manager );
+
+		// Register Provider Drivers.
+		$this->register_providers();
+
+		// Attach Hooks.
+		$this->folder_normalizer->register_hooks();
+		$this->update_manager->register_hooks();
+		$this->admin->register_hooks();
+
+		add_action( 'rest_api_init', array( $this->webhook_controller, 'register_routes' ) );
+		add_action( 'rest_api_init', array( $this->rest_api, 'register_routes' ) );
+
+		// Register fatal error rollback guard on shutdown.
+		register_shutdown_function( array( 'Puck_Backup_Manager', 'shutdown_rollback_guard' ) );
+	}
+
+	/**
+	 * Registers provider instances into the driver SPI registry.
+	 */
+	protected function register_providers() {
+		$drivers = array(
+			new Puck_Provider_GitHub(),
+			new Puck_Provider_GitLab(),
+			new Puck_Provider_Bitbucket(),
+			new Puck_Provider_Gitea(),
+			new Puck_Provider_Codeberg(),
+			new Puck_Provider_Azure(),
+			new Puck_Provider_AWS(),
+			new Puck_Provider_Generic_CLI(),
+		);
+
+		foreach ( $drivers as $driver ) {
+			$this->providers[ $driver->get_id() ] = $driver;
+		}
+	}
+
+	/**
+	 * Retrieves a Git provider driver by ID.
+	 *
+	 * @param string $id Provider identifier ('github', 'gitlab', etc.).
+	 * @return Puck_Git_Provider_Interface|null
+	 */
+	public function get_provider( $id ) {
+		return isset( $this->providers[ $id ] ) ? $this->providers[ $id ] : null;
+	}
+
+	/**
+	 * Returns all registered provider drivers.
+	 *
+	 * @return array<string, Puck_Git_Provider_Interface>
+	 */
+	public function get_providers() {
+		return $this->providers;
+	}
+}

@@ -1,0 +1,162 @@
+<?php
+/**
+ * Cryptographic Secret Vault
+ *
+ * Implements authenticated encryption with associated data (AEAD) using
+ * AES-256-GCM. Protects Personal Access Tokens, App Passwords, and Webhook
+ * Secrets stored in the WordPress database.
+ *
+ * @package Puck_Push_Pull
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+class Puck_Secret_Vault {
+
+	/**
+	 * Primary cipher algorithm.
+	 */
+	const CIPHER_GCM = 'aes-256-gcm';
+
+	/**
+	 * Fallback cipher algorithm when GCM is unsupported.
+	 */
+	const CIPHER_CBC = 'aes-256-cbc';
+
+	/**
+	 * Initialization vector length for GCM (96 bits per NIST SP 800-38D).
+	 */
+	const IV_LEN = 12;
+
+	/**
+	 * Authentication tag length (128 bits).
+	 */
+	const TAG_LEN = 16;
+
+	/**
+	 * Derives a cryptographic key from WordPress core salts.
+	 *
+	 * @return string Binary 256-bit key.
+	 */
+	private static function derive_key() {
+		$seed = ( defined( 'AUTH_KEY' ) ? AUTH_KEY : '' ) .
+		        ( defined( 'SECURE_AUTH_KEY' ) ? SECURE_AUTH_KEY : '' ) .
+		        ( defined( 'LOGGED_IN_KEY' ) ? LOGGED_IN_KEY : '' );
+
+		$salt = defined( 'LOGGED_IN_SALT' ) ? LOGGED_IN_SALT : 'puck-push-pull-default-salt';
+
+		return hash_hmac( 'sha256', $seed, $salt, true );
+	}
+
+	/**
+	 * Encrypts sensitive plaintext.
+	 *
+	 * @param string $plaintext Data to protect.
+	 * @return string Base64 encoded payload containing IV, Tag, and Ciphertext.
+	 */
+	public static function encrypt( $plaintext ) {
+		if ( '' === $plaintext || null === $plaintext ) {
+			return '';
+		}
+
+		$key = self::derive_key();
+
+		if ( function_exists( 'openssl_encrypt' ) && in_array( strtolower( self::CIPHER_GCM ), openssl_get_cipher_methods(), true ) ) {
+			try {
+				$iv  = random_bytes( self::IV_LEN );
+				$tag = '';
+				$raw = openssl_encrypt( $plaintext, self::CIPHER_GCM, $key, OPENSSL_RAW_DATA, $iv, $tag, '', self::TAG_LEN );
+
+				if ( false !== $raw ) {
+					return 'GCM:' . base64_encode( $iv . $tag . $raw );
+				}
+			} catch ( Exception $e ) {
+				// Fallback to CBC.
+			}
+		}
+
+		// Fallback: AES-256-CBC with HMAC-SHA256 Encrypt-then-MAC.
+		$iv_len = openssl_cipher_iv_length( self::CIPHER_CBC );
+		$iv     = openssl_random_pseudo_bytes( $iv_len );
+		$raw    = openssl_encrypt( $plaintext, self::CIPHER_CBC, $key, OPENSSL_RAW_DATA, $iv );
+		$mac    = hash_hmac( 'sha256', $iv . $raw, $key, true );
+
+		return 'CBC:' . base64_encode( $iv . $mac . $raw );
+	}
+
+	/**
+	 * Decrypts encrypted payload.
+	 *
+	 * @param string $payload Encrypted string.
+	 * @return string Decrypted plaintext or empty string on failure.
+	 */
+	public static function decrypt( $payload ) {
+		if ( empty( $payload ) || ! is_string( $payload ) ) {
+			return '';
+		}
+
+		$key = self::derive_key();
+
+		// Check GCM format.
+		if ( 0 === strpos( $payload, 'GCM:' ) ) {
+			$encoded = substr( $payload, 4 );
+			$raw     = base64_decode( $encoded, true );
+
+			if ( false === $raw || strlen( $raw ) <= ( self::IV_LEN + self::TAG_LEN ) ) {
+				return '';
+			}
+
+			$iv         = substr( $raw, 0, self::IV_LEN );
+			$tag        = substr( $raw, self::IV_LEN, self::TAG_LEN );
+			$ciphertext = substr( $raw, self::IV_LEN + self::TAG_LEN );
+
+			$decrypted = openssl_decrypt( $ciphertext, self::CIPHER_GCM, $key, OPENSSL_RAW_DATA, $iv, $tag );
+			return false === $decrypted ? '' : $decrypted;
+		}
+
+		// Check CBC fallback format.
+		if ( 0 === strpos( $payload, 'CBC:' ) ) {
+			$encoded = substr( $payload, 4 );
+			$raw     = base64_decode( $encoded, true );
+			$iv_len  = openssl_cipher_iv_length( self::CIPHER_CBC );
+
+			if ( false === $raw || strlen( $raw ) <= ( $iv_len + 32 ) ) {
+				return '';
+			}
+
+			$iv         = substr( $raw, 0, $iv_len );
+			$mac        = substr( $raw, $iv_len, 32 );
+			$ciphertext = substr( $raw, $iv_len + 32 );
+
+			$expected_mac = hash_hmac( 'sha256', $iv . $ciphertext, $key, true );
+			if ( ! hash_equals( $expected_mac, $mac ) ) {
+				return '';
+			}
+
+			$decrypted = openssl_decrypt( $ciphertext, self::CIPHER_CBC, $key, OPENSSL_RAW_DATA, $iv );
+			return false === $decrypted ? '' : $decrypted;
+		}
+
+		// Legacy plaintext compatibility if unencrypted.
+		return $payload;
+	}
+
+	/**
+	 * Masks sensitive credential strings for logs and admin views (e.g. ghp_********ab12).
+	 *
+	 * @param string $secret Plaintext secret.
+	 * @return string Masked string.
+	 */
+	public static function mask( $secret ) {
+		if ( empty( $secret ) ) {
+			return '';
+		}
+
+		$len = strlen( $secret );
+		if ( $len <= 8 ) {
+			return str_repeat( '*', $len );
+		}
+
+		return substr( $secret, 0, 4 ) . str_repeat( '*', max( 4, $len - 8 ) ) . substr( $secret, -4 );
+	}
+}

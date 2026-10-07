@@ -1,0 +1,1006 @@
+<?php
+/**
+ * Admin Screen Controller
+ *
+ * Implements the administration user interface for Puck Push & Pull,
+ * mirroring the Romeo Redirect Manager and Juliet Just Masks design system
+ * (Poppins typography, 52px rounded inputs, black focus rings, lifted cards,
+ * emerald toggle switches, and tabbed workflow).
+ *
+ * Fully supports bidirectional continuous synchronization for both
+ * WordPress Themes and WordPress Plugins.
+ *
+ * @package Puck_Push_Pull
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+class Puck_Admin {
+
+	/**
+	 * Top-level menu slug.
+	 */
+	const PAGE_SLUG = 'puck-push-pull';
+
+	/**
+	 * Repository registry.
+	 *
+	 * @var Puck_Repository_Registry
+	 */
+	protected $registry;
+
+	/**
+	 * Push manager.
+	 *
+	 * @var Puck_Push_Manager
+	 */
+	protected $push_manager;
+
+	/**
+	 * Update manager.
+	 *
+	 * @var Puck_Update_Manager
+	 */
+	protected $update_manager;
+
+	public function __construct(
+		Puck_Repository_Registry $registry,
+		Puck_Push_Manager $push_manager,
+		Puck_Update_Manager $update_manager
+	) {
+		$this->registry       = $registry;
+		$this->push_manager   = $push_manager;
+		$this->update_manager = $update_manager;
+	}
+
+	/**
+	 * Registers admin hooks.
+	 */
+	public function register_hooks() {
+		add_action( 'admin_menu', array( $this, 'register_menu' ) );
+		add_action( 'admin_head', array( $this, 'admin_menu_icon_css' ) );
+		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
+		add_action( 'wp_dashboard_setup', array( $this, 'register_dashboard_widget' ) );
+		add_filter( 'plugin_action_links_' . PUCK_PLUGIN_BASENAME, array( $this, 'action_links' ) );
+	}
+
+	/**
+	 * Adds quick settings link on plugins.php page.
+	 *
+	 * @param array $links
+	 * @return array
+	 */
+	public function action_links( array $links ) {
+		$custom = sprintf(
+			'<a href="%s" style="color:#059669;font-weight:600;">%s</a>',
+			esc_url( admin_url( 'admin.php?page=' . self::PAGE_SLUG ) ),
+			esc_html__( 'Git Sync Studio', 'puck-push-pull' )
+		);
+		array_unshift( $links, $custom );
+		return $links;
+	}
+
+	/**
+	 * Registers WordPress top-level admin menu.
+	 */
+	public function register_menu() {
+		add_menu_page(
+			__( 'Puck Push & Pull', 'puck-push-pull' ),
+			__( 'Puck Sync', 'puck-push-pull' ),
+			'manage_options',
+			self::PAGE_SLUG,
+			array( $this, 'render_page' ),
+			plugins_url( 'assets/images/icon.svg', PUCK_PLUGIN_FILE ),
+			59
+		);
+	}
+
+	/**
+	 * Injects CSS into the admin head across all admin pages to ensure the
+	 * Puck Push & Pull sidebar menu icon scales strictly to the standard 20x20px dimension.
+	 */
+	public function admin_menu_icon_css() {
+		?>
+		<style id="puck-admin-menu-icon-css">
+			#toplevel_page_puck-push-pull .wp-menu-image {
+				display: flex !important;
+				align-items: center !important;
+				justify-content: center !important;
+			}
+			#toplevel_page_puck-push-pull .wp-menu-image img,
+			#toplevel_page_puck-push-pull .wp-menu-image svg {
+				width: 20px !important;
+				height: 20px !important;
+				max-width: 20px !important;
+				max-height: 20px !important;
+				padding: 0 !important;
+				margin: 0 !important;
+				box-sizing: border-box !important;
+				object-fit: contain !important;
+				vertical-align: middle !important;
+				opacity: 0.7;
+				transition: opacity 0.15s ease-in-out;
+			}
+			#toplevel_page_puck-push-pull:hover .wp-menu-image img,
+			#toplevel_page_puck-push-pull.wp-has-current-submenu .wp-menu-image img,
+			#toplevel_page_puck-push-pull.current .wp-menu-image img {
+				opacity: 1 !important;
+			}
+		</style>
+		<?php
+	}
+
+	/**
+	 * Registers Puck Sync WordPress Dashboard Widget.
+	 */
+	public function register_dashboard_widget() {
+		wp_add_dashboard_widget(
+			'puck_sync_dashboard_widget',
+			__( 'Puck Sync', 'puck-push-pull' ),
+			array( $this, 'render_dashboard_widget' )
+		);
+	}
+
+	/**
+	 * Renders Puck Sync WordPress Dashboard Widget.
+	 */
+	public function render_dashboard_widget() {
+		$repos = $this->registry->get_all();
+		$repo_count = count( $repos );
+		$update_count = 0;
+
+		$repo_items = array();
+		foreach ( $repos as $id => $repo ) {
+			$update     = $this->update_manager->check_update( $id );
+			$has_update = ! empty( $update['has_update'] );
+			if ( $has_update ) {
+				$update_count++;
+			}
+
+			$version   = $this->update_manager->detect_installed_version( $repo );
+			$commit    = $this->update_manager->detect_installed_commit( $repo );
+			$short_sha = ! empty( $commit ) ? substr( $commit, 0, 7 ) : '';
+			$last_sync = ! empty( $repo['last_pull_time'] ) ? human_time_diff( $repo['last_pull_time'], current_time( 'timestamp' ) ) . ' ' . __( 'ago', 'puck-push-pull' ) : __( 'Never', 'puck-push-pull' );
+
+			$repo_items[] = array(
+				'id'         => $id,
+				'name'       => $repo['name'],
+				'type'       => $repo['type'],
+				'provider'   => ucfirst( $repo['provider'] ),
+				'branch'     => $repo['branch'],
+				'version'    => $version,
+				'short_sha'  => $short_sha,
+				'last_sync'  => $last_sync,
+				'has_update' => $has_update,
+				'studio_url' => admin_url( 'admin.php?page=' . self::PAGE_SLUG . '&tab=push&repo=' . $id ),
+			);
+		}
+		?>
+		<div class="puck-dashboard-widget-content">
+			<div class="puck-widget-stats-row">
+				<div class="puck-widget-brand-badge">
+					<img src="<?php echo esc_url( plugins_url( 'assets/images/icon.svg', PUCK_PLUGIN_FILE ) ); ?>" class="puck-widget-logo-icon" alt="<?php esc_attr_e( 'Puck Sync Logo', 'puck-push-pull' ); ?>" />
+				</div>
+				<div class="puck-widget-metrics-group">
+					<div class="puck-widget-stat">
+						<span class="puck-widget-stat-val"><?php echo esc_html( (string) $repo_count ); ?></span>
+						<span class="puck-widget-stat-lbl"><?php esc_html_e( 'Tracked', 'puck-push-pull' ); ?></span>
+					</div>
+					<span class="puck-widget-stat-sep" aria-hidden="true">•</span>
+					<div class="puck-widget-stat">
+						<span class="puck-widget-stat-val <?php echo $update_count > 0 ? 'puck-text-amber' : 'puck-text-emerald'; ?>">
+							<?php echo esc_html( (string) $update_count ); ?>
+						</span>
+						<span class="puck-widget-stat-lbl"><?php esc_html_e( 'Updates', 'puck-push-pull' ); ?></span>
+					</div>
+				</div>
+			</div>
+
+			<?php if ( empty( $repo_items ) ) : ?>
+				<div class="puck-widget-empty">
+					<div class="puck-widget-empty-icon">
+						<span class="dashicons dashicons-randomize" aria-hidden="true"></span>
+					</div>
+					<p><?php esc_html_e( 'No Git repositories connected yet.', 'puck-push-pull' ); ?></p>
+					<a href="<?php echo esc_url( admin_url( 'admin.php?page=' . self::PAGE_SLUG ) ); ?>" class="puck-btn puck-btn-sm puck-btn-primary">
+						<span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span>
+						<?php esc_html_e( 'Connect Repository', 'puck-push-pull' ); ?>
+					</a>
+				</div>
+			<?php else : ?>
+				<div class="puck-widget-list">
+					<?php foreach ( $repo_items as $item ) : ?>
+						<div class="puck-widget-item">
+							<div class="puck-widget-item-header">
+								<div class="puck-widget-item-title-box">
+									<span class="puck-widget-item-name"><?php echo esc_html( $item['name'] ); ?></span>
+									<span class="puck-type-badge-<?php echo esc_attr( $item['type'] ); ?> puck-widget-pill">
+										<?php echo esc_html( ucfirst( $item['type'] ) ); ?>
+									</span>
+								</div>
+								<div class="puck-widget-item-status-box">
+									<?php if ( ! empty( $item['has_update'] ) ) : ?>
+										<span class="puck-badge puck-badge-amber">
+											<span class="puck-dot" aria-hidden="true"></span> <?php esc_html_e( 'Update Ready', 'puck-push-pull' ); ?>
+										</span>
+									<?php else : ?>
+										<span class="puck-badge puck-badge-emerald">
+											<span class="puck-dot" aria-hidden="true"></span> <?php esc_html_e( 'In Sync', 'puck-push-pull' ); ?>
+										</span>
+									<?php endif; ?>
+								</div>
+							</div>
+
+							<div class="puck-widget-item-details-row">
+								<div class="puck-widget-detail-chip" title="<?php esc_attr_e( 'Active Branch', 'puck-push-pull' ); ?>">
+									<svg class="puck-meta-svg" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="3" x2="5" y2="13"></line><circle cx="5" cy="3" r="2"></circle><circle cx="5" cy="13" r="2"></circle><circle cx="11" cy="7" r="2"></circle><path d="M5 9a3.5 3.5 0 0 0 3.5-3"></path></svg>
+									<code><?php echo esc_html( $item['branch'] ); ?></code>
+								</div>
+								<div class="puck-widget-detail-chip" title="<?php esc_attr_e( 'Version', 'puck-push-pull' ); ?>">
+									<svg class="puck-meta-svg" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8.5L8.5 15L15 8.5V2H8.5L2 8.5Z"></path><circle cx="12" cy="5" r="1.5" fill="currentColor"></circle></svg>
+									<span>v<?php echo esc_html( $item['version'] ); ?></span>
+								</div>
+								<?php if ( ! empty( $item['short_sha'] ) ) : ?>
+									<div class="puck-widget-detail-chip" title="<?php esc_attr_e( 'Commit Hash', 'puck-push-pull' ); ?>">
+										<svg class="puck-meta-svg" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"></circle><line x1="1" y1="8" x2="5" y2="8"></line><line x1="11" y1="8" x2="15" y2="8"></line></svg>
+										<code><?php echo esc_html( $item['short_sha'] ); ?></code>
+									</div>
+								<?php endif; ?>
+								<div class="puck-widget-detail-chip" title="<?php esc_attr_e( 'Last Sync', 'puck-push-pull' ); ?>">
+									<svg class="puck-meta-svg" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6.5"></circle><polyline points="8 4.5 8 8 10.5 9.5"></polyline></svg>
+									<span><?php echo esc_html( $item['last_sync'] ); ?></span>
+								</div>
+							</div>
+
+							<div class="puck-widget-item-actions">
+								<button type="button" class="puck-widget-btn-deploy <?php echo ! empty( $item['has_update'] ) ? 'puck-widget-btn-primary' : 'puck-widget-btn-secondary'; ?>" data-id="<?php echo esc_attr( $item['id'] ); ?>" title="<?php esc_attr_e( 'Deploy latest commit from remote Git repository', 'puck-push-pull' ); ?>">
+									<svg class="puck-action-svg" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v9M4.5 7.5L8 11l3.5-3.5M2.5 14h11"></path></svg>
+									<span><?php echo ! empty( $item['has_update'] ) ? esc_html__( 'Deploy Update', 'puck-push-pull' ) : esc_html__( 'Deploy Latest', 'puck-push-pull' ); ?></span>
+								</button>
+								<a href="<?php echo esc_url( $item['studio_url'] ); ?>" class="puck-widget-btn-studio" title="<?php esc_attr_e( 'Open Push Studio to commit & push changes', 'puck-push-pull' ); ?>">
+									<svg class="puck-action-svg" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 11V2M4.5 5.5L8 2l3.5 3.5M2.5 14h11"></path></svg>
+									<span><?php esc_html_e( 'Push Studio', 'puck-push-pull' ); ?></span>
+								</a>
+							</div>
+						</div>
+					<?php endforeach; ?>
+				</div>
+			<?php endif; ?>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Returns array of all synced repositories formatted for native integration.
+	 *
+	 * @return array
+	 */
+	public function get_synced_repositories_data() {
+		$repos = $this->registry->get_all();
+		$data  = array();
+
+		foreach ( $repos as $id => $repo ) {
+			$update     = $this->update_manager->check_update( $id );
+			$has_update = ! empty( $update['has_update'] );
+
+			$data[ $repo['slug'] ] = array(
+				'id'         => $id,
+				'name'       => $repo['name'],
+				'type'       => $repo['type'],
+				'slug'       => $repo['slug'],
+				'provider'   => ucfirst( $repo['provider'] ),
+				'branch'     => $repo['branch'],
+				'status'     => isset( $repo['status'] ) ? $repo['status'] : 'in_sync',
+				'has_update' => $has_update,
+				'version'    => isset( $update['new_version'] ) ? $update['new_version'] : '',
+				'icon'       => plugins_url( 'assets/images/icon.svg', PUCK_PLUGIN_FILE ),
+				'studio_url' => admin_url( 'admin.php?page=' . self::PAGE_SLUG . '&tab=push&repo=' . $id ),
+				'manage_url' => admin_url( 'admin.php?page=' . self::PAGE_SLUG ),
+			);
+		}
+
+		return $data;
+	}
+
+	/**
+	 * Enqueues admin stylesheet and JavaScript controller.
+	 */
+	public function enqueue_assets( $hook ) {
+		if ( ! in_array( $hook, array( 'toplevel_page_' . self::PAGE_SLUG, 'themes.php', 'plugins.php', 'index.php' ), true ) ) {
+			return;
+		}
+
+		wp_enqueue_style(
+			'puck-admin-css',
+			plugins_url( 'assets/css/puck-admin.css', PUCK_PLUGIN_FILE ),
+			array(),
+			PUCK_VERSION
+		);
+
+		if ( 'toplevel_page_' . self::PAGE_SLUG === $hook ) {
+			wp_enqueue_script(
+				'puck-admin-js',
+				plugins_url( 'assets/js/puck-admin.js', PUCK_PLUGIN_FILE ),
+				array( 'jquery' ),
+				PUCK_VERSION,
+				true
+			);
+
+			wp_localize_script(
+				'puck-admin-js',
+				'puckData',
+				array(
+					'restUrl'          => esc_url_raw( rest_url( 'puck/v1/admin' ) ),
+					'nonce'            => wp_create_nonce( 'wp_rest' ),
+					'installedPlugins' => $this->registry->get_installed_plugins_list(),
+					'installedThemes'  => $this->registry->get_installed_themes_list(),
+					'strings'          => array(
+						'confirmDelete'   => __( 'Are you sure you want to remove this repository from Puck?', 'puck-push-pull' ),
+						'confirmPull'     => __( 'Deploy the latest remote commit to your site now?', 'puck-push-pull' ),
+						'confirmPush'     => __( 'Commit and push local changes to remote repository?', 'puck-push-pull' ),
+						'confirmRollback' => __( 'Roll back this theme/plugin to the previous backup snapshot?', 'puck-push-pull' ),
+						'testing'         => __( 'Testing connection...', 'puck-push-pull' ),
+						'deploying'       => __( 'Deploying update...', 'puck-push-pull' ),
+						'pushing'         => __( 'Pushing to remote...', 'puck-push-pull' ),
+						'checking'        => __( 'Checking updates...', 'puck-push-pull' ),
+					),
+				)
+			);
+		}
+
+		// Enqueue native sync overlay card script on themes.php and plugins.php.
+		wp_enqueue_script(
+			'puck-native-sync-js',
+			plugins_url( 'assets/js/puck-native-sync.js', PUCK_PLUGIN_FILE ),
+			array( 'jquery' ),
+			PUCK_VERSION,
+			true
+		);
+
+		wp_localize_script(
+			'puck-native-sync-js',
+			'puckNativeData',
+			array(
+				'restUrl'     => esc_url_raw( rest_url( 'puck/v1/admin' ) ),
+				'nonce'       => wp_create_nonce( 'wp_rest' ),
+				'syncedRepos' => $this->get_synced_repositories_data(),
+				'strings'     => array(
+					'syncedWithPuck' => __( 'Synced with Puck Sync', 'puck-push-pull' ),
+					'inSync'         => __( 'In Sync', 'puck-push-pull' ),
+					'updateReady'    => __( 'Update Available', 'puck-push-pull' ),
+					'deployUpdate'   => __( 'Deploy Update', 'puck-push-pull' ),
+					'deployLatest'   => __( 'Deploy Latest', 'puck-push-pull' ),
+					'deploying'      => __( 'Deploying...', 'puck-push-pull' ),
+					'openStudio'     => __( 'Push Studio', 'puck-push-pull' ),
+					'successDeploy'  => __( 'Update deployed successfully!', 'puck-push-pull' ),
+					'errorDeploy'    => __( 'Deployment failed', 'puck-push-pull' ),
+				),
+			)
+		);
+	}
+
+	/**
+	 * Renders main administrative screen.
+	 */
+	public function render_page() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Unauthorized access.', 'puck-push-pull' ) );
+		}
+
+		$repositories      = $this->registry->get_all();
+		$logs              = Puck_Audit_Logger::get_recent( 25 );
+		$installed_plugins = $this->registry->get_installed_plugins_list();
+		$installed_themes  = $this->registry->get_installed_themes_list();
+
+		$plugin_count = count( $this->registry->get_by_type( 'plugin' ) );
+		$theme_count  = count( $this->registry->get_by_type( 'theme' ) );
+
+		// System Health indicators.
+		$has_openssl_gcm = function_exists( 'openssl_encrypt' ) && in_array( 'aes-256-gcm', openssl_get_cipher_methods(), true );
+		$has_proc_open   = Puck_Provider_Generic_CLI::is_available();
+
+		// Active tab.
+		$active_tab = isset( $_GET['tab'] ) ? sanitize_key( $_GET['tab'] ) : 'overview'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		?>
+		<div class="puck-wrap">
+			<!-- Header / Brand Section (Romeo & Juliet design style) -->
+			<header class="puck-header">
+				<div class="puck-brand">
+					<div class="puck-logo-icon">
+						<img src="<?php echo esc_url( plugins_url( 'assets/images/icon.svg', PUCK_PLUGIN_FILE ) ); ?>" alt="Puck Push & Pull" />
+					</div>
+					<div>
+						<h1>
+							<span>Puck Push & Pull</span>
+							<span class="puck-version">v<?php echo esc_html( PUCK_VERSION ); ?></span>
+						</h1>
+						<small>
+							<?php esc_html_e( 'Multi-Platform Git Sync & Continuous Deployment for Themes & Plugins by', 'puck-push-pull' ); ?>
+							<a href="https://harsh98trivedi.github.io/" target="_blank" rel="noopener noreferrer">Harsh Trivedi</a>
+						</small>
+					</div>
+				</div>
+
+				<div class="puck-header-actions">
+					<button type="button" class="puck-btn puck-btn-subtle" id="puck-btn-purge-cache" data-puck-tooltip="<?php esc_attr_e( 'Check Remote Updates & Purge Cache', 'puck-push-pull' ); ?>" aria-label="<?php esc_attr_e( 'Check Remote Updates & Purge Cache', 'puck-push-pull' ); ?>">
+						<span class="dashicons dashicons-update"></span>
+						<?php esc_html_e( 'Check Updates & Purge Cache', 'puck-push-pull' ); ?>
+					</button>
+					<button type="button" class="puck-btn puck-btn-primary" id="puck-btn-open-add-modal" data-puck-tooltip="<?php esc_attr_e( 'Connect New Repository', 'puck-push-pull' ); ?>" aria-label="<?php esc_attr_e( 'Connect New Repository', 'puck-push-pull' ); ?>">
+						<span class="dashicons dashicons-plus-alt2"></span>
+						<?php esc_html_e( 'Connect Repository', 'puck-push-pull' ); ?>
+					</button>
+				</div>
+			</header>
+
+			<!-- Quick Diagnostics Banner -->
+			<div class="puck-diagnostics-bar">
+				<div class="puck-diag-item <?php echo $has_openssl_gcm ? 'puck-diag-good' : 'puck-diag-warn'; ?>">
+					<span class="puck-dot"></span>
+					<strong><?php esc_html_e( 'Vault Encryption:', 'puck-push-pull' ); ?></strong>
+					<?php echo $has_openssl_gcm ? esc_html__( 'AES-256-GCM Active', 'puck-push-pull' ) : esc_html__( 'AES-256-CBC Fallback', 'puck-push-pull' ); ?>
+				</div>
+				<div class="puck-diag-item puck-diag-good">
+					<span class="puck-dot"></span>
+					<strong><?php esc_html_e( 'Plugin Updates Engine:', 'puck-push-pull' ); ?></strong>
+					<?php esc_html_e( 'Active (Native Core & Silent)', 'puck-push-pull' ); ?>
+				</div>
+				<div class="puck-diag-item puck-diag-good">
+					<span class="puck-dot"></span>
+					<strong><?php esc_html_e( 'Theme Updates Engine:', 'puck-push-pull' ); ?></strong>
+					<?php esc_html_e( 'Active', 'puck-push-pull' ); ?>
+				</div>
+				<div class="puck-diag-item puck-diag-good">
+					<span class="puck-dot"></span>
+					<strong><?php esc_html_e( 'Connected Trackers:', 'puck-push-pull' ); ?></strong>
+					<?php printf( esc_html__( '%1$d Plugins, %2$d Themes', 'puck-push-pull' ), $plugin_count, $theme_count ); ?>
+				</div>
+			</div>
+
+			<!-- Navigation Tabs -->
+			<nav class="puck-tabs-nav">
+				<a href="?page=<?php echo esc_attr( self::PAGE_SLUG ); ?>&tab=overview" class="puck-tab-link <?php echo 'overview' === $active_tab ? 'active' : ''; ?>">
+					<span class="dashicons dashicons-networking"></span>
+					<?php esc_html_e( 'Tracked Repositories', 'puck-push-pull' ); ?>
+					<span class="puck-tab-badge"><?php echo count( $repositories ); ?></span>
+				</a>
+				<a href="?page=<?php echo esc_attr( self::PAGE_SLUG ); ?>&tab=push" class="puck-tab-link <?php echo 'push' === $active_tab ? 'active' : ''; ?>">
+					<span class="dashicons dashicons-upload"></span>
+					<?php esc_html_e( 'Commit & Push Studio', 'puck-push-pull' ); ?>
+				</a>
+				<a href="?page=<?php echo esc_attr( self::PAGE_SLUG ); ?>&tab=webhooks" class="puck-tab-link <?php echo 'webhooks' === $active_tab ? 'active' : ''; ?>">
+					<span class="dashicons dashicons-rest-api"></span>
+					<?php esc_html_e( 'Webhooks & Auto-Deploy', 'puck-push-pull' ); ?>
+				</a>
+				<a href="?page=<?php echo esc_attr( self::PAGE_SLUG ); ?>&tab=logs" class="puck-tab-link <?php echo 'logs' === $active_tab ? 'active' : ''; ?>">
+					<span class="dashicons dashicons-list-view"></span>
+					<?php esc_html_e( 'Audit & History', 'puck-push-pull' ); ?>
+				</a>
+				<a href="?page=<?php echo esc_attr( self::PAGE_SLUG ); ?>&tab=settings" class="puck-tab-link <?php echo 'settings' === $active_tab ? 'active' : ''; ?>">
+					<span class="dashicons dashicons-admin-settings"></span>
+					<?php esc_html_e( 'Settings & Vault', 'puck-push-pull' ); ?>
+				</a>
+			</nav>
+
+			<!-- TAB 1: OVERVIEW -->
+			<?php if ( 'overview' === $active_tab ) : ?>
+				<div class="puck-tab-pane">
+					<?php if ( empty( $repositories ) ) : ?>
+						<div class="puck-card puck-empty-card">
+							<div class="puck-empty-icon">
+								<span class="dashicons dashicons-cloud"></span>
+							</div>
+							<h3><?php esc_html_e( 'No Connected Repositories Yet', 'puck-push-pull' ); ?></h3>
+							<p><?php esc_html_e( 'Connect your plugins (like Juliet Just Masks or custom plugins) or your active theme to GitHub, GitLab, Bitbucket, Gitea, or Azure DevOps to enable bidirectional continuous deployment.', 'puck-push-pull' ); ?></p>
+							<button type="button" class="puck-btn puck-btn-primary puck-btn-lg" id="puck-btn-empty-add">
+								<?php esc_html_e( 'Connect Your First Plugin or Theme', 'puck-push-pull' ); ?>
+							</button>
+						</div>
+					<?php else : ?>
+						<!-- Entity Filter Bar (All / Plugins / Themes) -->
+						<div class="puck-filter-bar">
+							<div class="puck-filter-pills">
+								<button type="button" class="puck-filter-btn active" data-filter="all">
+									<?php esc_html_e( 'All', 'puck-push-pull' ); ?> (<?php echo count( $repositories ); ?>)
+								</button>
+								<button type="button" class="puck-filter-btn" data-filter="plugin">
+									<span class="dashicons dashicons-admin-plugins"></span>
+									<?php esc_html_e( 'Plugins', 'puck-push-pull' ); ?> (<?php echo esc_html( $plugin_count ); ?>)
+								</button>
+								<button type="button" class="puck-filter-btn" data-filter="theme">
+									<span class="dashicons dashicons-admin-appearance"></span>
+									<?php esc_html_e( 'Themes', 'puck-push-pull' ); ?> (<?php echo esc_html( $theme_count ); ?>)
+								</button>
+							</div>
+						</div>
+
+						<div class="puck-grid-cards">
+							<?php
+							foreach ( $repositories as $repo ) :
+								$update     = $this->update_manager->check_entity_update( $repo );
+								$has_update = ! empty( $update['has_update'] );
+								$version    = $this->update_manager->detect_installed_version( $repo );
+								$commit     = $this->update_manager->detect_installed_commit( $repo );
+								$is_plugin  = 'plugin' === $repo['type'];
+								$plugin_file= $is_plugin ? $this->registry->resolve_plugin_file( $repo ) : '';
+								?>
+								<div class="puck-card puck-repo-card" data-repo-id="<?php echo esc_attr( $repo['id'] ); ?>" data-type="<?php echo esc_attr( $repo['type'] ); ?>">
+									<div class="puck-repo-card-top">
+										<div class="puck-repo-title-box">
+											<span class="puck-provider-tag puck-provider-<?php echo esc_attr( $repo['provider'] ); ?>">
+												<?php echo esc_html( ucfirst( $repo['provider'] ) ); ?>
+											</span>
+											<h3><?php echo esc_html( $repo['name'] ); ?></h3>
+											<span class="puck-type-badge puck-type-badge-<?php echo esc_attr( $repo['type'] ); ?>">
+												<span class="dashicons <?php echo $is_plugin ? 'dashicons-admin-plugins' : 'dashicons-admin-appearance'; ?>" style="font-size:14px;width:14px;height:14px;vertical-align:middle;"></span>
+												<?php echo esc_html( ucfirst( $repo['type'] ) ); ?> &bull; <code><?php echo esc_html( $repo['slug'] ); ?></code>
+											</span>
+										</div>
+										<div class="puck-sync-status">
+											<?php if ( $has_update ) : ?>
+												<span class="puck-badge puck-badge-amber">
+													<span class="puck-dot"></span>
+													<?php echo $is_plugin ? esc_html__( 'Plugin Update Available', 'puck-push-pull' ) : esc_html__( 'Theme Update Available', 'puck-push-pull' ); ?>
+												</span>
+											<?php else : ?>
+												<span class="puck-badge puck-badge-emerald">
+													<span class="puck-dot"></span>
+													<?php esc_html_e( 'In Sync', 'puck-push-pull' ); ?>
+												</span>
+											<?php endif; ?>
+										</div>
+									</div>
+
+									<div class="puck-repo-details-grid">
+										<div class="puck-detail-col">
+											<span class="puck-detail-label"><?php esc_html_e( 'Target Branch', 'puck-push-pull' ); ?></span>
+											<span class="puck-detail-value">
+												<span class="dashicons dashicons-randomize"></span>
+												<code><?php echo esc_html( $repo['branch'] ); ?></code>
+											</span>
+										</div>
+										<div class="puck-detail-col">
+											<span class="puck-detail-label"><?php esc_html_e( 'Installed Version', 'puck-push-pull' ); ?></span>
+											<span class="puck-detail-value">
+												<code>v<?php echo esc_html( $version ); ?></code>
+											</span>
+										</div>
+										<?php if ( $is_plugin ) : ?>
+											<div class="puck-detail-col" style="grid-column: span 2;">
+												<span class="puck-detail-label"><?php esc_html_e( 'Main Plugin File', 'puck-push-pull' ); ?></span>
+												<span class="puck-detail-value">
+													<code><?php echo esc_html( $plugin_file ); ?></code>
+												</span>
+											</div>
+										<?php endif; ?>
+										<div class="puck-detail-col">
+											<span class="puck-detail-label"><?php esc_html_e( 'Installed Commit', 'puck-push-pull' ); ?></span>
+											<span class="puck-detail-value">
+												<code><?php echo ! empty( $commit ) ? esc_html( substr( $commit, 0, 8 ) ) : '—'; ?></code>
+											</span>
+										</div>
+										<div class="puck-detail-col">
+											<span class="puck-detail-label"><?php esc_html_e( 'Auto-Deploy', 'puck-push-pull' ); ?></span>
+											<span class="puck-detail-value">
+												<?php echo ! empty( $repo['auto_deploy'] ) ? '<span class="puck-text-emerald">&#10003; Enabled</span>' : '<span class="puck-text-muted">Disabled</span>'; ?>
+											</span>
+										</div>
+									</div>
+
+									<?php if ( ! empty( $repo['repo_url'] ) ) : ?>
+										<div class="puck-repo-url-link">
+											<a href="<?php echo esc_url( $repo['repo_url'] ); ?>" target="_blank" rel="noopener noreferrer">
+												<span class="dashicons dashicons-external"></span>
+												<?php echo esc_html( $repo['owner'] . '/' . $repo['repo_name'] ); ?>
+											</a>
+										</div>
+									<?php endif; ?>
+
+									<div class="puck-repo-card-footer">
+										<button type="button" class="puck-btn puck-btn-subtle puck-btn-sm puck-action-test" data-id="<?php echo esc_attr( $repo['id'] ); ?>" data-puck-tooltip="<?php esc_attr_e( 'Test Git Connection', 'puck-push-pull' ); ?>" aria-label="<?php esc_attr_e( 'Test Git Connection', 'puck-push-pull' ); ?>">
+											<span class="dashicons dashicons-admin-generic"></span>
+											<?php esc_html_e( 'Test Access', 'puck-push-pull' ); ?>
+										</button>
+										<button type="button" class="puck-btn puck-btn-secondary<?php echo $has_update ? ' puck-btn-has-update' : ''; ?> puck-btn-sm puck-action-pull" data-id="<?php echo esc_attr( $repo['id'] ); ?>" data-puck-tooltip="<?php echo $is_plugin ? esc_attr__( 'Pull & Deploy Latest Plugin', 'puck-push-pull' ) : esc_attr__( 'Pull & Deploy Latest Theme', 'puck-push-pull' ); ?>" aria-label="<?php echo $is_plugin ? esc_attr__( 'Deploy Plugin', 'puck-push-pull' ) : esc_attr__( 'Deploy Theme', 'puck-push-pull' ); ?>">
+											<span class="dashicons dashicons-download"></span>
+											<?php echo $is_plugin ? esc_html__( 'Deploy Plugin', 'puck-push-pull' ) : esc_html__( 'Deploy Theme', 'puck-push-pull' ); ?>
+										</button>
+										<a href="?page=<?php echo esc_attr( self::PAGE_SLUG ); ?>&tab=push&repo=<?php echo esc_attr( $repo['id'] ); ?>" class="puck-btn puck-btn-secondary puck-btn-sm puck-action-push" data-puck-tooltip="<?php esc_attr_e( 'Commit & Push Studio', 'puck-push-pull' ); ?>" aria-label="<?php esc_attr_e( 'Commit & Push Studio', 'puck-push-pull' ); ?>">
+											<span class="dashicons dashicons-upload"></span>
+											<?php esc_html_e( 'Push Studio', 'puck-push-pull' ); ?>
+										</a>
+										<div class="puck-repo-card-actions">
+											<button type="button" class="puck-btn puck-btn-subtle puck-btn-sm puck-action-edit" data-id="<?php echo esc_attr( $repo['id'] ); ?>" data-puck-tooltip="<?php esc_attr_e( 'Configure Repository', 'puck-push-pull' ); ?>" aria-label="<?php esc_attr_e( 'Configure Repository', 'puck-push-pull' ); ?>">
+												<span class="dashicons dashicons-edit"></span>
+											</button>
+											<button type="button" class="puck-btn puck-btn-danger-subtle puck-btn-sm puck-action-delete" data-id="<?php echo esc_attr( $repo['id'] ); ?>" data-puck-tooltip="<?php esc_attr_e( 'Disconnect Repository', 'puck-push-pull' ); ?>" aria-label="<?php esc_attr_e( 'Disconnect Repository', 'puck-push-pull' ); ?>">
+												<span class="dashicons dashicons-trash"></span>
+											</button>
+										</div>
+									</div>
+								</div>
+							<?php endforeach; ?>
+						</div>
+					<?php endif; ?>
+				</div>
+
+			<!-- TAB 2: PUSH & COMMIT STUDIO -->
+			<?php elseif ( 'push' === $active_tab ) : ?>
+				<?php
+				$selected_id = isset( $_GET['repo'] ) ? sanitize_key( $_GET['repo'] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+				if ( empty( $selected_id ) && ! empty( $repositories ) ) {
+					$first_repo  = reset( $repositories );
+					$selected_id = $first_repo['id'];
+				}
+				$selected_repo = $this->registry->get( $selected_id );
+				?>
+				<div class="puck-tab-pane">
+					<div class="puck-push-studio-layout">
+						<!-- Studio Sidebar: Selector -->
+						<aside class="puck-card puck-studio-sidebar">
+							<h4><?php esc_html_e( 'Select Target Entity', 'puck-push-pull' ); ?></h4>
+							<ul class="puck-studio-repo-list">
+								<?php foreach ( $repositories as $r ) : ?>
+									<li>
+										<a href="?page=<?php echo esc_attr( self::PAGE_SLUG ); ?>&tab=push&repo=<?php echo esc_attr( $r['id'] ); ?>" class="puck-studio-repo-item <?php echo $selected_id === $r['id'] ? 'active' : ''; ?>">
+											<strong>
+												<span class="dashicons <?php echo 'plugin' === $r['type'] ? 'dashicons-admin-plugins' : 'dashicons-admin-appearance'; ?>" style="font-size:14px;width:14px;height:14px;vertical-align:middle;color:#059669;"></span>
+												<?php echo esc_html( $r['name'] ); ?>
+											</strong>
+											<small><?php echo esc_html( ucfirst( $r['type'] ) ); ?> &bull; <?php echo esc_html( $r['provider'] ); ?> &bull; <?php echo esc_html( $r['branch'] ); ?></small>
+										</a>
+									</li>
+								<?php endforeach; ?>
+							</ul>
+						</aside>
+
+						<!-- Studio Main Panel -->
+						<main class="puck-studio-main">
+							<?php if ( ! $selected_repo ) : ?>
+								<div class="puck-card">
+									<p><?php esc_html_e( 'Please select or connect a plugin or theme to commit changes.', 'puck-push-pull' ); ?></p>
+								</div>
+							<?php else : ?>
+								<div class="puck-card">
+									<div class="puck-card-header">
+										<div>
+											<h2><?php printf( esc_html__( 'Outbound Commit Studio — %s', 'puck-push-pull' ), esc_html( $selected_repo['name'] ) ); ?></h2>
+											<p><?php printf( esc_html__( 'Committing changes from local %1$s "%2$s" directly to remote branch "%3$s".', 'puck-push-pull' ), esc_html( $selected_repo['type'] ), esc_html( $selected_repo['slug'] ), esc_html( $selected_repo['branch'] ) ); ?></p>
+										</div>
+										<button type="button" class="puck-btn puck-btn-subtle" id="puck-btn-refresh-diff" data-id="<?php echo esc_attr( $selected_repo['id'] ); ?>">
+											<span class="dashicons dashicons-update"></span>
+											<?php esc_html_e( 'Rescan Files', 'puck-push-pull' ); ?>
+										</button>
+									</div>
+
+									<!-- Differential Inspector Area -->
+									<div id="puck-diff-container" data-id="<?php echo esc_attr( $selected_repo['id'] ); ?>">
+										<div class="puck-loading-spinner">
+											<span class="dashicons dashicons-update spin"></span>
+											<?php esc_html_e( 'Scanning directory SHA-256 hashes against baseline manifest...', 'puck-push-pull' ); ?>
+										</div>
+									</div>
+
+									<!-- Commit Form -->
+									<form id="puck-push-form" class="puck-form" style="margin-top:24px;">
+										<input type="hidden" name="repo_id" value="<?php echo esc_attr( $selected_repo['id'] ); ?>" />
+
+										<div class="puck-field-group">
+											<label for="puck_commit_message"><?php esc_html_e( 'Commit Message', 'puck-push-pull' ); ?> <span class="puck-required">*</span></label>
+											<div class="puck-input-group">
+												<div class="puck-prefix-box">
+													<span class="dashicons dashicons-edit"></span>
+												</div>
+												<input type="text" id="puck_commit_message" name="message" class="puck-input" placeholder="<?php esc_attr_e( 'e.g. Added new webhook handler and fixed settings schema', 'puck-push-pull' ); ?>" required />
+											</div>
+										</div>
+
+										<div class="puck-form-row puck-studio-form-row">
+											<div class="puck-field-group">
+												<label for="puck_target_branch"><?php esc_html_e( 'Target Branch', 'puck-push-pull' ); ?></label>
+												<div class="puck-input-group">
+													<div class="puck-prefix-box">
+														<span class="dashicons dashicons-randomize"></span>
+													</div>
+													<input type="text" id="puck_target_branch" name="branch" class="puck-input" value="<?php echo esc_attr( $selected_repo['branch'] ); ?>" />
+												</div>
+											</div>
+											<div class="puck-field-group puck-field-force-push">
+												<label class="puck-checkbox-label">
+													<input type="checkbox" name="force" value="1" />
+													<span><?php esc_html_e( 'Force Push (Bypass Divergence Guard)', 'puck-push-pull' ); ?></span>
+												</label>
+											</div>
+										</div>
+
+										<div class="puck-form-actions">
+											<button type="submit" class="puck-btn puck-btn-primary puck-btn-lg" id="puck-btn-submit-push">
+												<span class="dashicons dashicons-upload"></span>
+												<?php printf( esc_html__( 'Commit & Push %s to Remote', 'puck-push-pull' ), esc_html( ucfirst( $selected_repo['type'] ) ) ); ?>
+											</button>
+										</div>
+									</form>
+								</div>
+							<?php endif; ?>
+						</main>
+					</div>
+				</div>
+
+			<!-- TAB 3: WEBHOOKS & CD -->
+			<?php elseif ( 'webhooks' === $active_tab ) : ?>
+				<div class="puck-tab-pane">
+					<div class="puck-card">
+						<h2><?php esc_html_e( 'Continuous Deployment Webhooks', 'puck-push-pull' ); ?></h2>
+						<p><?php esc_html_e( 'Configure these webhook endpoints in your Git provider repository settings to trigger automatic, instant deployment whenever code is pushed to your monitored branch.', 'puck-push-pull' ); ?></p>
+
+						<div class="puck-webhooks-list">
+							<?php foreach ( $repositories as $repo ) :
+								$webhook_url = rest_url( 'puck/v1/webhook/' . $repo['id'] );
+								if ( 'bitbucket' === $repo['provider'] ) {
+									$webhook_url = add_query_arg( 'secret_key', $repo['webhook_secret'], $webhook_url );
+								}
+								?>
+								<div class="puck-webhook-item">
+									<div class="puck-webhook-info">
+										<h3>
+											<span class="dashicons <?php echo 'plugin' === $repo['type'] ? 'dashicons-admin-plugins' : 'dashicons-admin-appearance'; ?>" style="color:#059669;"></span>
+											<?php echo esc_html( $repo['name'] ); ?>
+											(<code><?php echo esc_html( ucfirst( $repo['type'] ) ); ?> &bull; <?php echo esc_html( $repo['provider'] ); ?></code>)
+										</h3>
+										<p><?php esc_html_e( 'Monitored branch:', 'puck-push-pull' ); ?> <strong><?php echo esc_html( $repo['branch'] ); ?></strong> &bull; <?php esc_html_e( 'Auto-Deploy:', 'puck-push-pull' ); ?> <strong><?php echo ! empty( $repo['auto_deploy'] ) ? esc_html__( 'Active (Auto-Upgrades on Push)', 'puck-push-pull' ) : esc_html__( 'Inactive', 'puck-push-pull' ); ?></strong></p>
+									</div>
+
+									<div class="puck-webhook-fields">
+										<div class="puck-field-group">
+											<label><?php esc_html_e( 'Payload URL', 'puck-push-pull' ); ?></label>
+											<div class="puck-input-group">
+												<input type="text" class="puck-input puck-copy-field" readonly value="<?php echo esc_url( $webhook_url ); ?>" />
+												<button type="button" class="puck-btn puck-btn-subtle puck-btn-copy" data-text="<?php echo esc_url( $webhook_url ); ?>"><?php esc_html_e( 'Copy', 'puck-push-pull' ); ?></button>
+											</div>
+										</div>
+
+										<div class="puck-field-group">
+											<label><?php esc_html_e( 'Secret Key (HMAC-SHA256)', 'puck-push-pull' ); ?></label>
+											<div class="puck-input-group">
+												<input type="text" class="puck-input puck-copy-field" readonly value="<?php echo esc_attr( $repo['webhook_secret'] ); ?>" />
+												<button type="button" class="puck-btn puck-btn-subtle puck-btn-copy" data-text="<?php echo esc_attr( $repo['webhook_secret'] ); ?>"><?php esc_html_e( 'Copy', 'puck-push-pull' ); ?></button>
+											</div>
+										</div>
+									</div>
+								</div>
+							<?php endforeach; ?>
+						</div>
+					</div>
+				</div>
+
+			<!-- TAB 4: AUDIT LOGS -->
+			<?php elseif ( 'logs' === $active_tab ) : ?>
+				<div class="puck-tab-pane">
+					<div class="puck-card">
+						<div class="puck-card-header">
+							<h2><?php esc_html_e( 'Synchronization & Deployment History', 'puck-push-pull' ); ?></h2>
+						</div>
+
+						<div class="puck-table-responsive">
+							<table class="puck-table">
+								<thead>
+									<tr>
+										<th><?php esc_html_e( 'Timestamp (UTC)', 'puck-push-pull' ); ?></th>
+										<th><?php esc_html_e( 'Entity', 'puck-push-pull' ); ?></th>
+										<th><?php esc_html_e( 'Action', 'puck-push-pull' ); ?></th>
+										<th><?php esc_html_e( 'Status', 'puck-push-pull' ); ?></th>
+										<th><?php esc_html_e( 'Commit SHA', 'puck-push-pull' ); ?></th>
+										<th><?php esc_html_e( 'Details', 'puck-push-pull' ); ?></th>
+										<th><?php esc_html_e( 'Actions', 'puck-push-pull' ); ?></th>
+									</tr>
+								</thead>
+								<tbody>
+									<?php if ( empty( $logs ) ) : ?>
+										<tr>
+											<td colspan="7" style="text-align:center; padding:30px; color:#64748b;">
+												<?php esc_html_e( 'No activity logged yet.', 'puck-push-pull' ); ?>
+											</td>
+										</tr>
+									<?php else : ?>
+										<?php foreach ( $logs as $l ) : ?>
+											<tr>
+												<td><code><?php echo esc_html( $l['created_at'] ); ?></code></td>
+												<td><strong><?php echo esc_html( $l['repo_id'] ); ?></strong></td>
+												<td><span class="puck-tag puck-tag-action-<?php echo esc_attr( $l['action'] ); ?>"><?php echo esc_html( strtoupper( $l['action'] ) ); ?></span></td>
+												<td>
+													<span class="puck-status-badge puck-status-<?php echo esc_attr( $l['status'] ); ?>">
+														<?php echo esc_html( ucfirst( $l['status'] ) ); ?>
+													</span>
+												</td>
+												<td><code><?php echo ! empty( $l['commit_sha'] ) ? esc_html( substr( $l['commit_sha'], 0, 8 ) ) : '—'; ?></code></td>
+												<td><?php echo esc_html( $l['message'] ); ?></td>
+												<td>
+													<?php if ( in_array( $l['action'], array( 'pull', 'webhook' ), true ) ) : ?>
+														<button type="button" class="puck-btn puck-btn-subtle puck-btn-xs puck-action-rollback" data-id="<?php echo esc_attr( $l['repo_id'] ); ?>">
+															<?php esc_html_e( 'Rollback', 'puck-push-pull' ); ?>
+														</button>
+													<?php endif; ?>
+												</td>
+											</tr>
+										<?php endforeach; ?>
+									<?php endif; ?>
+								</tbody>
+							</table>
+						</div>
+					</div>
+				</div>
+
+			<!-- TAB 5: SETTINGS & VAULT -->
+			<?php elseif ( 'settings' === $active_tab ) : ?>
+				<div class="puck-tab-pane">
+					<div class="puck-card">
+						<h2><?php esc_html_e( 'Cryptographic Vault & Security Settings', 'puck-push-pull' ); ?></h2>
+						<p><?php esc_html_e( 'Puck Push & Pull encrypts all Personal Access Tokens and App Passwords using authenticated AES-256-GCM encryption before storing them in the WordPress options table.', 'puck-push-pull' ); ?></p>
+
+						<div class="puck-vault-info-box">
+							<div class="puck-vault-badge">
+								<span class="dashicons dashicons-shield"></span>
+								<div>
+									<h4><?php esc_html_e( 'AES-256-GCM Authenticated Encryption Active', 'puck-push-pull' ); ?></h4>
+									<p><?php esc_html_e( 'Keys derived from AUTH_KEY, SECURE_AUTH_KEY, and LOGGED_IN_SALT. Tokens are never stored in plaintext.', 'puck-push-pull' ); ?></p>
+								</div>
+							</div>
+						</div>
+
+						<div class="puck-form-row" style="margin-top:24px;">
+							<div class="puck-field-group">
+								<label><?php esc_html_e( 'Pre-Update Backup Retention Count', 'puck-push-pull' ); ?></label>
+								<div class="puck-input-group">
+									<input type="number" min="1" max="10" class="puck-input" value="3" readonly />
+								</div>
+								<small class="puck-hint"><?php esc_html_e( 'Snapshots are saved to wp-content/uploads/puck-backups/ before every deployment of themes and plugins.', 'puck-push-pull' ); ?></small>
+							</div>
+						</div>
+					</div>
+				</div>
+			<?php endif; ?>
+		</div>
+
+		<!-- MODAL: ADD / EDIT REPOSITORY -->
+		<div id="puck-repo-modal" class="puck-modal-backdrop" style="display:none;">
+			<div class="puck-modal-window">
+				<div class="puck-modal-header">
+					<h3 id="puck-modal-title"><?php esc_html_e( 'Connect Git Repository', 'puck-push-pull' ); ?></h3>
+					<button type="button" class="puck-modal-close">&times;</button>
+				</div>
+				<form id="puck-repo-form">
+					<input type="hidden" id="puck_edit_id" name="id" value="" />
+
+					<div class="puck-modal-body">
+						<!-- Auto-picker for installed plugins/themes -->
+						<div class="puck-field-group">
+							<label for="puck_installed_picker"><?php esc_html_e( 'Quick Setup: Pick an Installed Plugin or Theme', 'puck-push-pull' ); ?></label>
+							<select id="puck_installed_picker" class="puck-select">
+								<option value="">— Or select an installed plugin/theme to auto-fill —</option>
+								<optgroup label="<?php esc_attr_e( 'Installed Plugins', 'puck-push-pull' ); ?>">
+									<?php foreach ( $installed_plugins as $p_slug => $p_data ) : ?>
+										<option value="plugin:<?php echo esc_attr( $p_slug ); ?>" data-type="plugin" data-slug="<?php echo esc_attr( $p_slug ); ?>" data-name="<?php echo esc_attr( $p_data['name'] ); ?>" data-file="<?php echo esc_attr( $p_data['file'] ); ?>">
+											<?php echo esc_html( $p_data['name'] ); ?> (plugin: <?php echo esc_html( $p_slug ); ?>)
+										</option>
+									<?php endforeach; ?>
+								</optgroup>
+								<optgroup label="<?php esc_attr_e( 'Installed Themes', 'puck-push-pull' ); ?>">
+									<?php foreach ( $installed_themes as $t_slug => $t_data ) : ?>
+										<option value="theme:<?php echo esc_attr( $t_slug ); ?>" data-type="theme" data-slug="<?php echo esc_attr( $t_slug ); ?>" data-name="<?php echo esc_attr( $t_data['name'] ); ?>" data-file="">
+											<?php echo esc_html( $t_data['name'] ); ?> (theme: <?php echo esc_html( $t_slug ); ?>)
+										</option>
+									<?php endforeach; ?>
+								</optgroup>
+							</select>
+							<small class="puck-hint"><?php esc_html_e( 'Selecting an installed item fills the slug, name, and main file automatically.', 'puck-push-pull' ); ?></small>
+						</div>
+
+						<div class="puck-form-row">
+							<div class="puck-field-group" style="flex:1;">
+								<label for="puck_entity_type"><?php esc_html_e( 'Entity Type', 'puck-push-pull' ); ?></label>
+								<select id="puck_entity_type" name="type" class="puck-select">
+									<option value="plugin"><?php esc_html_e( 'Plugin', 'puck-push-pull' ); ?></option>
+									<option value="theme"><?php esc_html_e( 'Theme', 'puck-push-pull' ); ?></option>
+								</select>
+							</div>
+							<div class="puck-field-group" style="flex:2;">
+								<label for="puck_entity_slug"><?php esc_html_e( 'Directory Slug', 'puck-push-pull' ); ?> <span class="puck-required">*</span></label>
+								<div class="puck-input-group">
+									<input type="text" id="puck_entity_slug" name="slug" class="puck-input" placeholder="e.g. juliet-just-mask" required />
+								</div>
+							</div>
+						</div>
+
+						<!-- Plugin main file (visible only for plugins) -->
+						<div class="puck-field-group" id="puck_file_group">
+							<label for="puck_plugin_file"><?php esc_html_e( 'Main Plugin Entry File (Optional)', 'puck-push-pull' ); ?></label>
+							<div class="puck-input-group">
+								<input type="text" id="puck_plugin_file" name="file" class="puck-input" placeholder="e.g. juliet-just-mask.php (Leave blank for auto-detection)" />
+							</div>
+							<small class="puck-hint"><?php esc_html_e( 'File inside the plugin directory containing "Plugin Name:". Auto-detected if left blank.', 'puck-push-pull' ); ?></small>
+						</div>
+
+						<div class="puck-field-group">
+							<label for="puck_provider_select"><?php esc_html_e( 'Git Platform Provider', 'puck-push-pull' ); ?></label>
+							<select id="puck_provider_select" name="provider" class="puck-select">
+								<option value="github">GitHub (.com & Enterprise)</option>
+								<option value="gitlab">GitLab (.com & Self-Hosted)</option>
+								<option value="bitbucket">Atlassian Bitbucket Cloud</option>
+								<option value="gitea">Gitea & Forgejo</option>
+								<option value="codeberg">Codeberg</option>
+								<option value="azure">Microsoft Azure DevOps Repos</option>
+								<option value="aws">AWS CodeCommit</option>
+								<option value="generic-cli">Generic Git CLI (SSH / Shell)</option>
+							</select>
+						</div>
+
+						<div class="puck-form-row">
+							<div class="puck-field-group" style="flex:1;">
+								<label for="puck_repo_owner"><?php esc_html_e( 'Owner / Org / Workspace', 'puck-push-pull' ); ?> <span class="puck-required">*</span></label>
+								<div class="puck-input-group">
+									<input type="text" id="puck_repo_owner" name="owner" class="puck-input" placeholder="e.g. harsh98trivedi" required />
+								</div>
+							</div>
+							<div class="puck-field-group" style="flex:1;">
+								<label for="puck_repo_name"><?php esc_html_e( 'Repository Name / Slug', 'puck-push-pull' ); ?> <span class="puck-required">*</span></label>
+								<div class="puck-input-group">
+									<input type="text" id="puck_repo_name" name="repo_name" class="puck-input" placeholder="e.g. juliet-just-mask" required />
+								</div>
+							</div>
+						</div>
+
+						<div class="puck-form-row">
+							<div class="puck-field-group" style="flex:1;">
+								<label for="puck_repo_branch"><?php esc_html_e( 'Tracking Branch', 'puck-push-pull' ); ?></label>
+								<div class="puck-input-group">
+									<input type="text" id="puck_repo_branch" name="branch" class="puck-input" value="main" />
+								</div>
+							</div>
+							<div class="puck-field-group" style="flex:1;">
+								<label for="puck_repo_channel"><?php esc_html_e( 'Update Channel', 'puck-push-pull' ); ?></label>
+								<select id="puck_repo_channel" name="channel" class="puck-select">
+									<option value="branch"><?php esc_html_e( 'Continuous (Every Commit on Branch)', 'puck-push-pull' ); ?></option>
+									<option value="release"><?php esc_html_e( 'SemVer Releases (Git Tags Only)', 'puck-push-pull' ); ?></option>
+								</select>
+							</div>
+						</div>
+
+						<div class="puck-field-group">
+							<label for="puck_repo_token"><?php esc_html_e( 'Personal Access Token / App Password', 'puck-push-pull' ); ?></label>
+							<div class="puck-input-group">
+								<div class="puck-prefix-box">
+									<span class="dashicons dashicons-lock"></span>
+								</div>
+								<input type="password" id="puck_repo_token" name="token" class="puck-input" placeholder="ghp_... or glpat-... (Leave blank to keep existing)" />
+							</div>
+							<small class="puck-hint"><?php esc_html_e( 'Encrypted with AES-256-GCM. Requires repository read & write permissions.', 'puck-push-pull' ); ?></small>
+						</div>
+
+						<div class="puck-form-row" style="margin-top:16px;">
+							<label class="puck-toggle-card">
+								<input type="checkbox" id="puck_auto_deploy" name="auto_deploy" value="1" checked />
+								<div class="puck-toggle-card-body">
+									<strong><?php esc_html_e( 'Automatic Deployment on Push', 'puck-push-pull' ); ?></strong>
+									<small><?php esc_html_e( 'Silently update local plugin or theme whenever Webhook receives a push.', 'puck-push-pull' ); ?></small>
+								</div>
+							</label>
+						</div>
+
+						<div id="puck-test-result" style="display:none; margin-top:16px;"></div>
+					</div>
+
+					<div class="puck-modal-footer">
+						<button type="button" class="puck-btn puck-btn-subtle" id="puck-btn-test-modal">
+							<span class="dashicons dashicons-admin-generic"></span>
+							<?php esc_html_e( 'Test Connection', 'puck-push-pull' ); ?>
+						</button>
+						<button type="submit" class="puck-btn puck-btn-primary">
+							<?php esc_html_e( 'Save & Track Repository', 'puck-push-pull' ); ?>
+						</button>
+					</div>
+				</form>
+			</div>
+		</div>
+		<?php
+	}
+}

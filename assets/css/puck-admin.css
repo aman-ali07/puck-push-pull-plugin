@@ -1,0 +1,2784 @@
+/**
+ * Puck Push & Pull — Admin Styles
+ *
+ * Mirrors the Romeo Redirect Manager and Juliet Just Masks design system:
+ * Poppins typography, brand emerald headers, soft-shadowed white cards,
+ * 52px rounded inputs with black focus rings, lifted action buttons,
+ * and responsive multi-platform cards.
+ *
+ * @package Puck_Push_Pull
+ */
+
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap');
+
+:root {
+	--puck-primary: #059669;
+	--puck-primary-hover: #047857;
+	--puck-emerald: #10b981;
+	--puck-emerald-light: #ecfdf5;
+	--puck-amber: #f59e0b;
+	--puck-amber-light: #fffbeb;
+	--puck-rose: #f43f5e;
+	--puck-rose-light: #fff1f2;
+	--puck-indigo: #6366f1;
+	--puck-indigo-light: #eef2ff;
+	--puck-ink: #0f172a;
+	--puck-surface: #ffffff;
+	--puck-surface-subtle: #f8fafc;
+	--puck-border: #e2e8f0;
+	--puck-border-focus: #151515;
+	--puck-text-main: #0f172a;
+	--puck-text-body: #334155;
+	--puck-text-muted: #64748b;
+	--puck-text-faint: #94a3b8;
+	--puck-radius-sm: 8px;
+	--puck-radius-md: 14px;
+	--puck-radius-lg: 16px;
+	--puck-radius-pill: 9999px;
+	--puck-shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+	--puck-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.07), 0 2px 4px -1px rgba(0, 0, 0, 0.04);
+	--puck-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.08), 0 4px 6px -2px rgba(0, 0, 0, 0.03);
+}
+
+/* ------------------------------------------------------------------
+ * Admin Menu Icon Strict Sizing & Alignment
+ * --------------------------------------------------------------- */
+#toplevel_page_puck-push-pull .wp-menu-image {
+	display: flex !important;
+	align-items: center !important;
+	justify-content: center !important;
+}
+
+#toplevel_page_puck-push-pull .wp-menu-image img,
+#toplevel_page_puck-push-pull .wp-menu-image svg {
+	width: 20px !important;
+	height: 20px !important;
+	max-width: 20px !important;
+	max-height: 20px !important;
+	padding: 0 !important;
+	margin: 0 !important;
+	box-sizing: border-box !important;
+	object-fit: contain !important;
+	vertical-align: middle !important;
+	opacity: 0.7;
+	transition: opacity 0.15s ease-in-out;
+}
+
+#toplevel_page_puck-push-pull:hover .wp-menu-image img,
+#toplevel_page_puck-push-pull.wp-has-current-submenu .wp-menu-image img,
+#toplevel_page_puck-push-pull.current .wp-menu-image img {
+	opacity: 1 !important;
+}
+
+/* ------------------------------------------------------------------
+ * Base Layout Wrapper & Viewport Containment
+ * --------------------------------------------------------------- */
+html,
+html.wp-toolbar,
+html:has(body.toplevel_page_puck-push-pull),
+body.toplevel_page_puck-push-pull {
+	overflow-x: hidden !important;
+	max-width: 100vw !important;
+}
+
+body.toplevel_page_puck-push-pull #wpwrap,
+body.toplevel_page_puck-push-pull #wpcontent,
+body.toplevel_page_puck-push-pull #wpbody,
+body.toplevel_page_puck-push-pull #wpbody-content {
+	overflow-x: hidden !important;
+	max-width: 100% !important;
+	box-sizing: border-box !important;
+}
+
+.puck-wrap {
+	font-family: 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+	width: auto;
+	max-width: 100%;
+	margin: 20px 20px 40px 0;
+	padding: 0;
+	color: var(--puck-text-main);
+	box-sizing: border-box;
+}
+
+.puck-wrap,
+.puck-wrap *,
+.puck-wrap *::before,
+.puck-wrap *::after {
+	box-sizing: border-box !important;
+}
+
+.puck-wrap code {
+	border-radius: 6px;
+}
+
+.puck-card,
+.puck-push-studio-layout,
+.puck-studio-sidebar,
+.puck-studio-main,
+.puck-form,
+.puck-form-row,
+.puck-field-group,
+.puck-input-group,
+.puck-diff-box,
+.puck-diff-list,
+.puck-table-responsive,
+.puck-webhook-item {
+	min-width: 0 !important;
+	max-width: 100% !important;
+	box-sizing: border-box !important;
+}
+
+/* ------------------------------------------------------------------
+ * Header & Brand Section (Romeo & Juliet Pattern)
+ * --------------------------------------------------------------- */
+.puck-header {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 16px;
+	margin-bottom: 24px;
+	flex-wrap: wrap;
+}
+
+.puck-brand {
+	display: flex;
+	align-items: center;
+	gap: 16px;
+}
+
+.puck-logo-icon {
+	width: 50px;
+	height: 50px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+}
+
+.puck-logo-icon img {
+	width: 50px;
+	height: 50px;
+	display: block;
+	object-fit: contain;
+}
+
+.puck-header h1 {
+	font-size: 26px;
+	font-weight: 800;
+	color: var(--puck-primary);
+	margin: 0;
+	line-height: 1.2;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	letter-spacing: -0.02em;
+}
+
+.puck-version {
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--puck-text-muted);
+	background: var(--puck-surface-subtle);
+	border: 1px solid var(--puck-border);
+	border-radius: var(--puck-radius-pill);
+	padding: 3px 10px;
+	letter-spacing: 0.02em;
+}
+
+.puck-brand small {
+	display: block;
+	font-size: 13px;
+	color: var(--puck-text-muted);
+	font-weight: 500;
+	margin-top: 3px;
+}
+
+.puck-brand small a {
+	color: var(--puck-primary);
+	text-decoration: none;
+	font-weight: 600;
+	background-image: linear-gradient(currentColor, currentColor);
+	background-position: 0% 100%;
+	background-repeat: no-repeat;
+	background-size: 0% 1px;
+	transition: background-size 0.3s ease, color 0.2s ease;
+}
+
+.puck-brand small a:hover {
+	background-size: 100% 1px;
+	color: var(--puck-primary-hover);
+}
+
+.puck-header-actions {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+/* ------------------------------------------------------------------
+ * Diagnostics Status Bar
+ * --------------------------------------------------------------- */
+.puck-diagnostics-bar {
+	display: flex;
+	align-items: center;
+	gap: 20px;
+	background: var(--puck-surface);
+	border: 1px solid var(--puck-border);
+	border-radius: var(--puck-radius-md);
+	padding: 12px 20px;
+	margin-bottom: 24px;
+	box-shadow: var(--puck-shadow-sm);
+	flex-wrap: wrap;
+}
+
+.puck-diag-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 13px;
+	color: var(--puck-text-body);
+}
+
+.puck-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: #94a3b8;
+}
+
+.puck-diag-good .puck-dot {
+	background: var(--puck-emerald);
+	box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
+}
+
+.puck-diag-warn .puck-dot {
+	background: var(--puck-amber);
+	box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.2);
+}
+
+/* ------------------------------------------------------------------
+ * Tab Navigation
+ * --------------------------------------------------------------- */
+.puck-tabs-nav {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 24px;
+	border-bottom: 2px solid var(--puck-border);
+	padding-bottom: 0;
+	overflow-x: auto;
+	overflow-y: hidden !important;
+	scrollbar-width: none;
+	-ms-overflow-style: none;
+}
+
+.puck-tabs-nav::-webkit-scrollbar {
+	display: none !important;
+	width: 0 !important;
+	height: 0 !important;
+}
+
+.puck-tab-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	padding: 12px 20px;
+	font-size: 14px;
+	font-weight: 600;
+	color: var(--puck-text-muted);
+	text-decoration: none;
+	border-bottom: 2px solid transparent;
+	margin-bottom: -2px;
+	transition: all 0.2s ease;
+	white-space: nowrap;
+	box-sizing: border-box;
+}
+
+.puck-tab-link .dashicons {
+	font-size: 18px;
+	width: 18px;
+	height: 18px;
+}
+
+.puck-tab-link:hover {
+	color: var(--puck-text-main);
+}
+
+.puck-tab-link.active {
+	color: var(--puck-primary);
+	border-bottom-color: var(--puck-primary);
+}
+
+.puck-tab-badge {
+	background: var(--puck-surface-subtle);
+	border: 1px solid var(--puck-border);
+	border-radius: var(--puck-radius-pill);
+	padding: 2px 8px;
+	font-size: 11px;
+	font-weight: 700;
+	color: var(--puck-text-main);
+}
+
+.puck-tab-link.active .puck-tab-badge {
+	background: var(--puck-emerald-light);
+	border-color: #a7f3d0;
+	color: var(--puck-primary);
+}
+
+.puck-tab-link:focus,
+.puck-tab-link:active {
+	outline: none !important;
+}
+
+.puck-tab-link:focus:not(:focus-visible) {
+	outline: none !important;
+	box-shadow: none !important;
+}
+
+.puck-tab-link:focus-visible {
+	outline: 2px solid var(--puck-primary) !important;
+	outline-offset: -2px !important;
+}
+
+/* ------------------------------------------------------------------
+ * Filter Bar & Entity Type Badges
+ * --------------------------------------------------------------- */
+.puck-filter-bar {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	margin-bottom: 20px;
+	flex-wrap: wrap;
+	gap: 12px;
+}
+
+.puck-filter-pills {
+	display: flex;
+	gap: 6px;
+	background: var(--puck-surface);
+	border: 1px solid var(--puck-border);
+	border-radius: var(--puck-radius-pill);
+	padding: 4px;
+	box-shadow: var(--puck-shadow-sm);
+}
+
+.puck-filter-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	background: transparent;
+	border: none;
+	border-radius: var(--puck-radius-pill);
+	padding: 6px 14px;
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--puck-text-muted);
+	cursor: pointer;
+	transition: all 0.2s ease;
+	font-family: inherit;
+}
+
+.puck-filter-btn .dashicons {
+	font-size: 16px;
+	width: 16px;
+	height: 16px;
+}
+
+.puck-filter-btn:hover {
+	color: var(--puck-text-main);
+}
+
+.puck-filter-btn.active {
+	background: var(--puck-primary);
+	color: #ffffff;
+	box-shadow: 0 1px 3px rgba(5, 150, 105, 0.25);
+}
+
+.puck-type-badge-plugin {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	color: #2563eb;
+	background: #eff6ff;
+	border: 1px solid #bfdbfe;
+	padding: 2px 8px;
+	border-radius: var(--puck-radius-pill);
+	font-weight: 600;
+}
+
+.puck-type-badge-theme {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	color: #7c3aed;
+	background: #f5f3ff;
+	border: 1px solid #ddd6fe;
+	padding: 2px 8px;
+	border-radius: var(--puck-radius-pill);
+	font-weight: 600;
+}
+
+.puck-type-badge code,
+.puck-type-badge-plugin code,
+.puck-type-badge-theme code {
+	background: transparent;
+	padding: 0;
+	margin: 0;
+	font-family: inherit;
+	font-size: inherit;
+	color: inherit;
+	border: none;
+	border-radius: var(--puck-radius-pill);
+}
+
+/* ------------------------------------------------------------------
+ * Cards & Containers
+ * --------------------------------------------------------------- */
+.puck-card {
+	background: var(--puck-surface);
+	border: 1px solid var(--puck-border);
+	border-radius: var(--puck-radius-lg);
+	padding: 24px;
+	box-shadow: var(--puck-shadow-sm);
+	transition: box-shadow 0.2s ease, border-color 0.2s ease;
+	box-sizing: border-box;
+}
+
+.puck-card:hover {
+	box-shadow: var(--puck-shadow-md);
+}
+
+.puck-card-header {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	margin-bottom: 24px;
+	flex-wrap: wrap;
+	gap: 16px;
+}
+
+.puck-card-header h2 {
+	font-size: 20px;
+	font-weight: 700;
+	margin: 0 0 4px 0;
+	color: var(--puck-text-main);
+}
+
+.puck-card-header p {
+	margin: 0;
+	font-size: 13px;
+	color: var(--puck-text-muted);
+}
+
+/* Empty State Card */
+.puck-empty-card {
+	text-align: center;
+	padding: 60px 24px;
+}
+
+.puck-empty-icon {
+	width: 72px;
+	height: 72px;
+	border-radius: 50%;
+	background: var(--puck-surface-subtle);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	margin: 0 auto 20px auto;
+	color: var(--puck-text-faint);
+}
+
+.puck-empty-icon .dashicons {
+	font-size: 36px;
+	width: 36px;
+	height: 36px;
+}
+
+/* ------------------------------------------------------------------
+ * Connected Repositories Grid
+ * --------------------------------------------------------------- */
+.puck-grid-cards {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+	gap: 24px;
+	width: 100%;
+}
+
+.puck-repo-card {
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	min-width: 0;
+	box-sizing: border-box;
+}
+
+.puck-repo-card-top {
+	display: flex;
+	justify-content: space-between;
+	align-items: flex-start;
+	margin-bottom: 18px;
+	gap: 12px;
+}
+
+.puck-provider-tag {
+	display: inline-block;
+	font-size: 10px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	padding: 2px 8px;
+	border-radius: var(--puck-radius-pill);
+	margin-bottom: 8px;
+}
+
+.puck-provider-github { background: #24292e; color: #fff; }
+.puck-provider-gitlab { background: #fc6d26; color: #fff; }
+.puck-provider-bitbucket { background: #0052cc; color: #fff; }
+.puck-provider-gitea { background: #609926; color: #fff; }
+.puck-provider-codeberg { background: #2185d0; color: #fff; }
+.puck-provider-azure { background: #0078d7; color: #fff; }
+.puck-provider-aws { background: #ff9900; color: #111; }
+.puck-provider-generic-cli { background: #334155; color: #fff; }
+
+.puck-repo-title-box h3 {
+	font-size: 18px;
+	font-weight: 700;
+	margin: 0 0 4px 0;
+	color: var(--puck-text-main);
+}
+
+.puck-type-badge {
+	font-size: 12px;
+	color: var(--puck-text-muted);
+}
+
+.puck-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 11px;
+	font-weight: 700;
+	padding: 4px 12px;
+	border-radius: var(--puck-radius-pill);
+	white-space: nowrap;
+}
+
+.puck-badge-emerald {
+	background: var(--puck-emerald-light);
+	color: var(--puck-primary);
+	border: 1px solid #a7f3d0;
+}
+
+.puck-badge-amber {
+	background: var(--puck-amber-light);
+	color: #b45309;
+	border: 1px solid #fde68a;
+}
+
+.puck-repo-details-grid {
+	display: grid;
+	grid-template-columns: repeat(2, 1fr);
+	gap: 12px;
+	background: var(--puck-surface-subtle);
+	border: 1px solid var(--puck-border);
+	border-radius: var(--puck-radius-md);
+	padding: 14px;
+	margin-bottom: 16px;
+}
+
+.puck-detail-col {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.puck-detail-label {
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--puck-text-muted);
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
+}
+
+.puck-detail-value {
+	font-size: 13px;
+	font-weight: 500;
+	color: var(--puck-text-main);
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.puck-detail-value code {
+	font-size: 12px;
+	background: transparent;
+	padding: 0;
+	color: inherit;
+}
+
+.puck-repo-url-link {
+	margin-bottom: 20px;
+}
+
+.puck-repo-url-link a {
+	font-size: 12px;
+	color: var(--puck-primary);
+	text-decoration: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.puck-repo-card-footer {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	gap: 8px;
+	border-top: 1px solid var(--puck-border);
+	padding-top: 18px;
+	width: 100%;
+	box-sizing: border-box;
+}
+
+.puck-repo-card-footer .puck-btn {
+	width: 100%;
+	max-width: 100%;
+	min-width: 0;
+	box-sizing: border-box;
+	justify-content: center;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	padding: 0 8px;
+	font-size: 12px;
+	font-weight: 600;
+	gap: 6px;
+}
+
+.puck-repo-card-footer .puck-btn .dashicons {
+	font-size: 16px;
+	width: 16px;
+	height: 16px;
+	flex-shrink: 0;
+}
+
+.puck-repo-card-actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-width: 0;
+	box-sizing: border-box;
+}
+
+.puck-repo-card-actions .puck-btn {
+	flex: 1 1 50%;
+	min-width: 0;
+	height: 36px;
+	padding: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+
+/* ------------------------------------------------------------------
+ * Input & Form System (Romeo 52px Black Ring Standard)
+ * --------------------------------------------------------------- */
+.puck-form-row {
+	display: flex;
+	gap: 16px;
+	margin-bottom: 16px;
+}
+
+.puck-field-group {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin-bottom: 16px;
+	width: 100%;
+}
+
+.puck-field-group label {
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--puck-text-main);
+}
+
+.puck-required {
+	color: var(--puck-rose);
+}
+
+.puck-input {
+	width: 100%;
+	height: 50px;
+	padding: 0 16px;
+	background: #ffffff;
+	border: 1.5px solid var(--puck-border);
+	border-radius: var(--puck-radius-md);
+	font-size: 14px;
+	font-family: inherit;
+	color: var(--puck-text-main);
+	transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+	box-sizing: border-box;
+}
+
+.puck-input:focus {
+	border-color: var(--puck-border-focus);
+	background: #ffffff;
+	box-shadow: 0 0 0 4px rgba(21, 21, 21, 0.06);
+	outline: none;
+}
+
+/* ------------------------------------------------------------------
+ * Custom Styled Dropdowns (Select Elements)
+ * --------------------------------------------------------------- */
+.puck-select,
+.puck-wrap select.puck-select,
+#puck-repo-modal select.puck-select {
+	display: block !important;
+	width: 100% !important;
+	max-width: 100% !important;
+	height: 50px !important;
+	min-height: 50px !important;
+	line-height: 48px !important;
+	padding: 0 44px 0 16px !important;
+	background-color: #ffffff !important;
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%2364748b'%3E%3Cpath fill-rule='evenodd' d='M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z' clip-rule='evenodd'/%3E%3C/svg%3E") !important;
+	background-repeat: no-repeat !important;
+	background-position: right 14px center !important;
+	background-size: 20px 20px !important;
+	border: 1.5px solid var(--puck-border) !important;
+	border-radius: var(--puck-radius-md) !important;
+	font-size: 14px !important;
+	font-weight: 500 !important;
+	font-family: inherit !important;
+	color: var(--puck-text-main) !important;
+	-webkit-appearance: none !important;
+	-moz-appearance: none !important;
+	appearance: none !important;
+	cursor: pointer !important;
+	box-sizing: border-box !important;
+	text-overflow: ellipsis !important;
+	white-space: nowrap !important;
+	overflow: hidden !important;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
+	transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease !important;
+}
+
+.puck-select:hover,
+.puck-wrap select.puck-select:hover,
+#puck-repo-modal select.puck-select:hover {
+	border-color: #94a3b8 !important;
+	background-color: #fafbfc !important;
+}
+
+.puck-select:focus,
+.puck-wrap select.puck-select:focus,
+#puck-repo-modal select.puck-select:focus {
+	border-color: var(--puck-border-focus) !important;
+	background-color: #ffffff !important;
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%23059669'%3E%3Cpath fill-rule='evenodd' d='M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z' clip-rule='evenodd'/%3E%3C/svg%3E") !important;
+	box-shadow: 0 0 0 4px rgba(21, 21, 21, 0.08) !important;
+	outline: none !important;
+}
+
+.puck-select optgroup {
+	font-weight: 700 !important;
+	color: var(--puck-text-muted) !important;
+	background: #f8fafc !important;
+	padding: 8px 6px !important;
+}
+
+.puck-select option {
+	font-weight: 400 !important;
+	color: var(--puck-text-main) !important;
+	background: #ffffff !important;
+	padding: 10px 14px !important;
+	font-size: 14px !important;
+}
+
+.puck-input-group {
+	display: flex;
+	align-items: stretch;
+	width: 100%;
+	position: relative;
+	border-radius: var(--puck-radius-md);
+	overflow: hidden;
+	border: 1.5px solid var(--puck-border);
+	transition: all 0.2s ease;
+}
+
+.puck-input-group:focus-within {
+	border-color: var(--puck-border-focus);
+	box-shadow: 0 0 0 4px rgba(21, 21, 21, 0.06);
+}
+
+.puck-prefix-box {
+	background: #151515;
+	color: white;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 52px;
+	font-size: 18px;
+	flex-shrink: 0;
+}
+
+.puck-prefix-box .dashicons {
+	font-size: 18px;
+	width: 18px;
+	height: 18px;
+}
+
+.puck-input-group .puck-input {
+	border: none !important;
+	border-radius: 0 !important;
+	box-shadow: none !important;
+	height: 49px !important;
+}
+
+.puck-hint {
+	font-size: 12px;
+	color: var(--puck-text-muted);
+}
+
+/* ------------------------------------------------------------------
+ * Buttons (Romeo & Juliet Lifted Style)
+ * --------------------------------------------------------------- */
+.puck-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	height: 44px;
+	padding: 0 20px;
+	font-size: 14px;
+	font-weight: 600;
+	font-family: inherit;
+	border-radius: var(--puck-radius-md);
+	cursor: pointer;
+	text-decoration: none;
+	border: 1px solid transparent;
+	transition: all 0.2s ease;
+	white-space: nowrap;
+}
+
+.puck-btn .dashicons {
+	font-size: 18px;
+	width: 18px;
+	height: 18px;
+}
+
+.puck-btn-lg {
+	height: 52px;
+	padding: 0 28px;
+	font-size: 15px;
+}
+
+.puck-btn-sm {
+	height: 36px;
+	padding: 0 14px;
+	font-size: 12px;
+}
+
+.puck-btn-xs {
+	height: 30px;
+	padding: 0 10px;
+	font-size: 11px;
+}
+
+.puck-btn-primary {
+	background: var(--puck-primary);
+	color: #ffffff;
+	box-shadow: 0 2px 4px rgba(5, 150, 105, 0.25);
+}
+
+.puck-btn-primary:hover {
+	background: var(--puck-primary-hover);
+	color: #ffffff;
+	transform: translateY(-1px);
+	box-shadow: 0 4px 8px rgba(5, 150, 105, 0.35);
+}
+
+.puck-btn-secondary {
+	background: #ffffff;
+	color: var(--puck-text-body);
+	border-color: #cbd5e1;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.puck-btn-secondary:hover {
+	background: var(--puck-emerald-light);
+	border-color: var(--puck-primary);
+	color: var(--puck-primary);
+	transform: translateY(-1px);
+	box-shadow: 0 3px 6px rgba(5, 150, 105, 0.15);
+}
+
+.puck-btn-secondary.puck-btn-has-update {
+	background: var(--puck-amber-light);
+	border-color: #fcd34d;
+	color: #b45309;
+}
+
+.puck-btn-secondary.puck-btn-has-update:hover {
+	background: #fef3c7;
+	border-color: var(--puck-amber);
+	color: #92400e;
+	transform: translateY(-1px);
+	box-shadow: 0 3px 6px rgba(245, 158, 11, 0.2);
+}
+
+
+.puck-btn-subtle {
+	background: var(--puck-surface-subtle);
+	color: var(--puck-text-body);
+	border-color: var(--puck-border);
+}
+
+.puck-btn-subtle:hover {
+	background: #e2e8f0;
+	color: var(--puck-text-main);
+}
+
+.puck-btn-danger-subtle {
+	background: #fff1f2;
+	color: var(--puck-rose);
+	border-color: #fecdd3;
+}
+
+.puck-btn-danger-subtle:hover {
+	background: #ffe4e6;
+	border-color: #fda4af;
+	color: #be123c;
+}
+
+/* ------------------------------------------------------------------
+ * Interactive Tooltips System (Sleek Micro-Badge Style)
+ * --------------------------------------------------------------- */
+[data-puck-tooltip] {
+	position: relative;
+}
+
+[data-puck-tooltip]::after {
+	content: attr(data-puck-tooltip);
+	position: absolute;
+	bottom: calc(100% + 10px);
+	left: 50%;
+	transform: translateX(-50%) translateY(4px);
+	background: #0f172a;
+	color: #f8fafc;
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	padding: 5px 11px;
+	border-radius: 7px;
+	border: 1px solid rgba(255, 255, 255, 0.12);
+	white-space: nowrap;
+	text-align: center;
+	pointer-events: none;
+	opacity: 0;
+	visibility: hidden;
+	transition: opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1), transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+	z-index: 99999;
+	box-shadow: 0 4px 12px rgba(15, 23, 42, 0.25);
+}
+
+[data-puck-tooltip]::before {
+	content: '';
+	position: absolute;
+	bottom: calc(100% + 3px);
+	left: 50%;
+	transform: translateX(-50%) translateY(4px);
+	border-width: 5px 5px 0 5px;
+	border-style: solid;
+	border-color: #0f172a transparent transparent transparent;
+	pointer-events: none;
+	opacity: 0;
+	visibility: hidden;
+	transition: opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1), transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+	z-index: 99999;
+}
+
+[data-puck-tooltip]:hover::after,
+[data-puck-tooltip]:hover::before,
+[data-puck-tooltip]:focus-visible::after,
+[data-puck-tooltip]:focus-visible::before {
+	opacity: 1;
+	visibility: visible;
+	transform: translateX(-50%) translateY(0);
+}
+
+/* Header buttons tooltip: drops downward below the buttons */
+.puck-header-actions [data-puck-tooltip]::after {
+	bottom: auto;
+	top: calc(100% + 8px);
+	transform: translateX(-50%) translateY(-4px);
+}
+
+.puck-header-actions [data-puck-tooltip]::before {
+	bottom: auto;
+	top: calc(100% + 3px);
+	border-width: 0 5px 5px 5px;
+	border-style: solid;
+	border-color: transparent transparent #0f172a transparent;
+	transform: translateX(-50%) translateY(-4px);
+}
+
+.puck-header-actions [data-puck-tooltip]:hover::after,
+.puck-header-actions [data-puck-tooltip]:hover::before {
+	transform: translateX(-50%) translateY(0);
+}
+
+/* Header rightmost button (Connect Repository): right-aligned to never bleed past viewport */
+.puck-header-actions #puck-btn-open-add-modal[data-puck-tooltip]::after {
+	left: auto;
+	right: 0;
+	transform: translateX(0) translateY(-4px);
+}
+
+.puck-header-actions #puck-btn-open-add-modal[data-puck-tooltip]::before {
+	left: auto;
+	right: 20px;
+	transform: translateX(0) translateY(-4px);
+}
+
+.puck-header-actions #puck-btn-open-add-modal[data-puck-tooltip]:hover::after,
+.puck-header-actions #puck-btn-open-add-modal[data-puck-tooltip]:hover::before {
+	transform: translateX(0) translateY(0);
+}
+
+/* Repo Card Footer - Row 1 buttons: Pop UPWARD into card content (never covers row 2 buttons) */
+.puck-repo-card-footer > .puck-action-test[data-puck-tooltip]::after,
+.puck-repo-card-footer > .puck-action-pull[data-puck-tooltip]::after {
+	bottom: calc(100% + 10px);
+	top: auto;
+	transform: translateX(-50%) translateY(4px);
+}
+
+.puck-repo-card-footer > .puck-action-test[data-puck-tooltip]::before,
+.puck-repo-card-footer > .puck-action-pull[data-puck-tooltip]::before {
+	bottom: calc(100% + 5px);
+	top: auto;
+	border-width: 5px 5px 0 5px;
+	border-style: solid;
+	border-color: #0f172a transparent transparent transparent;
+	transform: translateX(-50%) translateY(4px);
+}
+
+.puck-repo-card-footer > .puck-action-test[data-puck-tooltip]:hover::after,
+.puck-repo-card-footer > .puck-action-test[data-puck-tooltip]:hover::before,
+.puck-repo-card-footer > .puck-action-pull[data-puck-tooltip]:hover::after,
+.puck-repo-card-footer > .puck-action-pull[data-puck-tooltip]:hover::before {
+	transform: translateX(-50%) translateY(0);
+}
+
+/* Repo Card Footer - Row 2 buttons: Pop DOWNWARD into card footer base (never covers row 1 buttons) */
+.puck-repo-card-footer > .puck-action-push[data-puck-tooltip]::after,
+.puck-repo-card-footer > a.puck-btn-primary[data-puck-tooltip]::after,
+.puck-repo-card-actions [data-puck-tooltip]::after {
+	bottom: auto;
+	top: calc(100% + 8px);
+	left: 50%;
+	right: auto;
+	transform: translateX(-50%) translateY(-4px);
+}
+
+.puck-repo-card-footer > .puck-action-push[data-puck-tooltip]::before,
+.puck-repo-card-footer > a.puck-btn-primary[data-puck-tooltip]::before,
+.puck-repo-card-actions [data-puck-tooltip]::before {
+	bottom: auto;
+	top: calc(100% + 3px);
+	left: 50%;
+	right: auto;
+	border-width: 0 5px 5px 5px;
+	border-style: solid;
+	border-color: transparent transparent #0f172a transparent;
+	transform: translateX(-50%) translateY(-4px);
+}
+
+.puck-repo-card-footer > .puck-action-push[data-puck-tooltip]:hover::after,
+.puck-repo-card-footer > .puck-action-push[data-puck-tooltip]:hover::before,
+.puck-repo-card-footer > a.puck-btn-primary[data-puck-tooltip]:hover::after,
+.puck-repo-card-footer > a.puck-btn-primary[data-puck-tooltip]:hover::before,
+.puck-repo-card-actions [data-puck-tooltip]:hover::after,
+.puck-repo-card-actions [data-puck-tooltip]:hover::before {
+	transform: translateX(-50%) translateY(0);
+}
+
+/* Repo Card Action Buttons Harmonization */
+.puck-repo-card-footer .puck-action-push .dashicons {
+	color: var(--puck-primary);
+	transition: color 0.2s ease;
+}
+
+.puck-repo-card-footer .puck-action-pull .dashicons {
+	color: #6366f1;
+	transition: color 0.2s ease;
+}
+
+/* Push Studio (Outbound / Push): Emerald Hover */
+.puck-repo-card-footer .puck-action-push:hover {
+	background: var(--puck-emerald-light);
+	border-color: var(--puck-primary);
+	color: var(--puck-primary);
+	transform: translateY(-1px);
+	box-shadow: 0 3px 6px rgba(5, 150, 105, 0.18);
+}
+
+.puck-repo-card-footer .puck-action-push:hover .dashicons {
+	color: var(--puck-primary);
+}
+
+/* Deploy / Pull (Inbound / Download): Indigo Blue Hover */
+.puck-repo-card-footer .puck-action-pull:not(.puck-btn-has-update):hover {
+	background: var(--puck-indigo-light);
+	border-color: #a5b4fc;
+	color: #4338ca;
+	transform: translateY(-1px);
+	box-shadow: 0 3px 6px rgba(99, 102, 241, 0.18);
+}
+
+.puck-repo-card-footer .puck-action-pull:not(.puck-btn-has-update):hover .dashicons {
+	color: #4338ca;
+}
+
+/* Delete button tooltip: pops downward and aligns right to prevent card border overflow */
+.puck-repo-card-actions .puck-action-delete[data-puck-tooltip]::after {
+	left: auto;
+	right: 0;
+	transform: translateX(0) translateY(-4px);
+}
+
+.puck-repo-card-actions .puck-action-delete[data-puck-tooltip]::before {
+	left: auto;
+	right: 14px;
+	transform: translateX(0) translateY(-4px);
+}
+
+.puck-repo-card-actions .puck-action-delete[data-puck-tooltip]:hover::after,
+.puck-repo-card-actions .puck-action-delete[data-puck-tooltip]:hover::before {
+	transform: translateX(0) translateY(0);
+}
+
+/* ------------------------------------------------------------------
+ * Studio Layout
+ * --------------------------------------------------------------- */
+.puck-push-studio-layout {
+	display: grid;
+	grid-template-columns: 280px minmax(0, 1fr);
+	gap: 24px;
+	align-items: start;
+	width: 100%;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
+.puck-studio-sidebar,
+.puck-studio-main {
+	min-width: 0;
+	width: 100%;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
+.puck-studio-sidebar {
+	padding: 24px;
+}
+
+.puck-studio-sidebar h4 {
+	font-size: 14px;
+	font-weight: 700;
+	margin: 0 0 16px 0;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--puck-text-muted);
+}
+
+.puck-studio-repo-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.puck-studio-repo-item {
+	display: block;
+	padding: 12px 16px;
+	border-radius: var(--puck-radius-md);
+	background: var(--puck-surface-subtle);
+	border: 1px solid var(--puck-border);
+	text-decoration: none;
+	color: var(--puck-text-main);
+	transition: all 0.2s ease;
+	min-width: 0;
+	word-break: break-word;
+}
+
+.puck-studio-repo-item:hover {
+	border-color: var(--puck-primary);
+	background: #ffffff;
+}
+
+.puck-studio-repo-item.active {
+	border-color: var(--puck-primary);
+	background: var(--puck-emerald-light);
+	box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.2);
+}
+
+.puck-studio-repo-item strong {
+	display: block;
+	font-size: 14px;
+	word-break: break-word;
+}
+
+.puck-studio-repo-item small {
+	font-size: 12px;
+	color: var(--puck-text-muted);
+	word-break: break-word;
+}
+
+/* Differential Inspector Styles */
+.puck-diff-box {
+	background: var(--puck-surface-subtle);
+	border: 1px solid var(--puck-border);
+	border-radius: var(--puck-radius-md);
+	padding: 16px;
+	max-height: 380px;
+	overflow-y: auto;
+	overflow-x: hidden;
+	width: 100%;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
+.puck-diff-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+	font-size: 13px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	width: 100%;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
+.puck-diff-item {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 8px 12px;
+	border-radius: 6px;
+	background: #ffffff;
+	border: 1px solid var(--puck-border);
+	min-width: 0;
+	max-width: 100%;
+	box-sizing: border-box;
+	word-break: break-all;
+	overflow-wrap: break-word;
+	overflow: hidden;
+}
+
+.puck-diff-badge {
+	font-size: 10px;
+	font-weight: 700;
+	padding: 2px 6px;
+	border-radius: 4px;
+	text-transform: uppercase;
+	flex-shrink: 0;
+}
+
+.puck-diff-mod .puck-diff-badge { background: var(--puck-amber-light); color: #b45309; }
+.puck-diff-add .puck-diff-badge { background: var(--puck-emerald-light); color: var(--puck-primary); }
+.puck-diff-del .puck-diff-badge { background: var(--puck-rose-light); color: var(--puck-rose); }
+
+/* Studio Form Controls */
+.puck-studio-form-row {
+	display: flex;
+	gap: 16px;
+	align-items: flex-end;
+	width: 100%;
+}
+
+.puck-studio-form-row .puck-field-group {
+	flex: 1;
+	min-width: 0;
+	margin-bottom: 0;
+}
+
+.puck-field-force-push {
+	padding-bottom: 14px;
+}
+
+/* Modern Checkbox System */
+.puck-checkbox-label {
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	font-size: 13px;
+	font-weight: 500;
+	color: var(--puck-text-body);
+	cursor: pointer;
+	user-select: none;
+	max-width: 100%;
+	line-height: 1.4;
+	box-sizing: border-box;
+	transition: color 0.15s ease;
+}
+
+.puck-checkbox-label:hover {
+	color: var(--puck-text-main);
+}
+
+.puck-checkbox-label input[type="checkbox"],
+.puck-wrap input[type="checkbox"] {
+	appearance: none;
+	-webkit-appearance: none;
+	width: 20px;
+	height: 20px;
+	min-width: 20px;
+	min-height: 20px;
+	margin: 0;
+	padding: 0;
+	border: 1.5px solid #cbd5e1;
+	border-radius: 6px;
+	background: #ffffff;
+	cursor: pointer;
+	display: inline-grid;
+	place-content: center;
+	flex-shrink: 0;
+	transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+	position: relative;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.puck-checkbox-label input[type="checkbox"]::before,
+.puck-wrap input[type="checkbox"]::before {
+	content: "";
+	width: 10px;
+	height: 6px;
+	border-left: 2px solid #ffffff;
+	border-bottom: 2px solid #ffffff;
+	transform: rotate(-45deg) translate(1px, -1px) scale(0);
+	transition: transform 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+	transform-origin: center center;
+}
+
+.puck-checkbox-label input[type="checkbox"]:hover,
+.puck-wrap input[type="checkbox"]:hover {
+	border-color: var(--puck-primary);
+	box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.12);
+}
+
+.puck-checkbox-label input[type="checkbox"]:checked,
+.puck-wrap input[type="checkbox"]:checked {
+	background: var(--puck-primary);
+	border-color: var(--puck-primary);
+	box-shadow: 0 2px 4px rgba(5, 150, 105, 0.25);
+}
+
+.puck-checkbox-label input[type="checkbox"]:checked::before,
+.puck-wrap input[type="checkbox"]:checked::before {
+	transform: rotate(-45deg) translate(1px, -1px) scale(1);
+}
+
+.puck-checkbox-label input[type="checkbox"]:focus-visible,
+.puck-wrap input[type="checkbox"]:focus-visible {
+	outline: 2px solid var(--puck-primary);
+	outline-offset: 2px;
+}
+
+.puck-checkbox-label span {
+	word-break: break-word;
+	overflow-wrap: break-word;
+}
+
+.puck-form-actions {
+	margin-top: 20px;
+	width: 100%;
+}
+
+#puck-btn-submit-push {
+	width: 100%;
+	max-width: 100%;
+	white-space: normal;
+	height: auto;
+	min-height: 48px;
+	padding: 12px 20px;
+	line-height: 1.35;
+	text-align: center;
+	word-break: break-word;
+	box-sizing: border-box;
+}
+
+/* ------------------------------------------------------------------
+ * Tables
+ * --------------------------------------------------------------- */
+.puck-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 13px;
+}
+
+.puck-table th {
+	text-align: left;
+	padding: 14px 18px;
+	font-size: 12px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--puck-text-muted);
+	border-bottom: 2px solid var(--puck-border);
+}
+
+.puck-table td {
+	padding: 14px 18px;
+	border-bottom: 1px solid var(--puck-border);
+	color: var(--puck-text-body);
+}
+
+.puck-table tr:hover td {
+	background: var(--puck-surface-subtle);
+}
+
+.puck-status-badge {
+	display: inline-block;
+	padding: 2px 8px;
+	border-radius: var(--puck-radius-pill);
+	font-size: 11px;
+	font-weight: 700;
+}
+
+.puck-status-success { background: var(--puck-emerald-light); color: var(--puck-primary); }
+.puck-status-failed { background: var(--puck-rose-light); color: var(--puck-rose); }
+.puck-status-skipped { background: var(--puck-surface-subtle); color: var(--puck-text-muted); }
+
+/* ------------------------------------------------------------------
+ * Modal Dialogs
+ * --------------------------------------------------------------- */
+.puck-modal-backdrop {
+	position: fixed;
+	top: 0;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	background: rgba(15, 23, 42, 0.6);
+	backdrop-filter: blur(4px);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	z-index: 100000;
+	padding: 20px;
+}
+
+.puck-modal-window {
+	background: var(--puck-surface);
+	border-radius: var(--puck-radius-lg);
+	width: 100%;
+	max-width: 620px;
+	box-shadow: var(--puck-shadow-lg);
+	overflow: hidden;
+	animation: puckModalFadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes puckModalFadeIn {
+	from { opacity: 0; transform: scale(0.96) translateY(8px); }
+	to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.puck-modal-header {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	padding: 20px 24px;
+	border-bottom: 1px solid var(--puck-border);
+}
+
+.puck-modal-header h3 {
+	font-size: 18px;
+	font-weight: 700;
+	margin: 0;
+}
+
+.puck-modal-close {
+	background: none;
+	border: none;
+	font-size: 24px;
+	cursor: pointer;
+	color: var(--puck-text-muted);
+}
+
+.puck-modal-body {
+	padding: 24px;
+	max-height: 70vh;
+	overflow-y: auto;
+}
+
+.puck-modal-footer {
+	padding: 18px 24px;
+	border-top: 1px solid var(--puck-border);
+	background: var(--puck-surface-subtle);
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+}
+
+/* ------------------------------------------------------------------
+ * Utility Helpers
+ * --------------------------------------------------------------- */
+.puck-text-emerald { color: var(--puck-emerald); font-weight: 600; }
+.puck-text-muted { color: var(--puck-text-muted); }
+
+.spin {
+	animation: puckSpin 1.2s linear infinite;
+}
+
+@keyframes puckSpin {
+	100% { transform: rotate(360deg); }
+}
+
+/* ------------------------------------------------------------------
+ * Webhooks & Continuous Deployment
+ * --------------------------------------------------------------- */
+.puck-webhooks-list {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	margin-top: 20px;
+}
+
+.puck-webhook-item {
+	background: var(--puck-surface-subtle);
+	border: 1px solid var(--puck-border);
+	border-radius: var(--puck-radius-md);
+	padding: 20px;
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+.puck-webhook-info h3 {
+	font-size: 16px;
+	font-weight: 700;
+	margin: 0 0 6px 0;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.puck-webhook-info p {
+	font-size: 13px;
+	color: var(--puck-text-muted);
+	margin: 0;
+}
+
+.puck-webhook-fields {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+	gap: 16px;
+}
+
+.puck-btn-copy {
+	flex-shrink: 0;
+	border-top-left-radius: 0;
+	border-bottom-left-radius: 0;
+	border: none;
+	border-left: 1.5px solid var(--puck-border);
+	background: var(--puck-surface-subtle);
+	font-weight: 600;
+	padding: 0 16px;
+	height: auto;
+	color: var(--puck-text-body);
+}
+
+.puck-btn-copy:hover {
+	background: #e2e8f0;
+	color: var(--puck-primary);
+}
+
+/* ------------------------------------------------------------------
+ * Security Vault & Toggle Cards
+ * --------------------------------------------------------------- */
+.puck-vault-info-box {
+	background: var(--puck-emerald-light);
+	border: 1px solid #a7f3d0;
+	border-radius: var(--puck-radius-md);
+	padding: 18px 22px;
+	margin: 20px 0;
+}
+
+.puck-vault-badge {
+	display: flex;
+	align-items: flex-start;
+	gap: 14px;
+}
+
+.puck-vault-badge .dashicons {
+	font-size: 28px;
+	width: 28px;
+	height: 28px;
+	color: var(--puck-primary);
+	flex-shrink: 0;
+	margin-top: 2px;
+}
+
+.puck-vault-badge h4 {
+	font-size: 15px;
+	font-weight: 700;
+	color: var(--puck-primary);
+	margin: 0 0 4px 0;
+}
+
+.puck-vault-badge p {
+	font-size: 13px;
+	color: #065f46;
+	margin: 0;
+}
+
+.puck-toggle-card {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	background: var(--puck-surface-subtle);
+	border: 1px solid var(--puck-border);
+	border-radius: var(--puck-radius-md);
+	padding: 16px 20px;
+	cursor: pointer;
+	width: 100%;
+	transition: all 0.2s ease;
+}
+
+.puck-toggle-card:hover {
+	border-color: var(--puck-primary);
+	background: #ffffff;
+}
+
+.puck-toggle-card input[type="checkbox"] {
+	width: 20px;
+	height: 20px;
+	border-radius: 6px;
+	border: 2px solid var(--puck-border);
+	accent-color: var(--puck-primary);
+	cursor: pointer;
+	flex-shrink: 0;
+}
+
+.puck-toggle-card-body strong {
+	display: block;
+	font-size: 14px;
+	font-weight: 600;
+	color: var(--puck-text-main);
+	margin-bottom: 2px;
+}
+
+.puck-toggle-card-body small {
+	font-size: 12px;
+	color: var(--puck-text-muted);
+}
+
+/* ------------------------------------------------------------------
+ * Audit Action Tags & Responsive Table Wrapper
+ * --------------------------------------------------------------- */
+.puck-tag {
+	display: inline-block;
+	font-size: 10px;
+	font-weight: 700;
+	padding: 2px 8px;
+	border-radius: var(--puck-radius-pill);
+	letter-spacing: 0.04em;
+}
+
+.puck-tag-action-push { background: #e0f2fe; color: #0369a1; }
+.puck-tag-action-pull { background: #fef3c7; color: #b45309; }
+.puck-tag-action-webhook { background: #ede9fe; color: #6d28d9; }
+.puck-tag-action-rollback { background: #fee2e2; color: #b91c1c; }
+
+.puck-table-responsive {
+	width: 100%;
+	overflow-x: auto;
+	-webkit-overflow-scrolling: touch;
+	margin: 0 -1px;
+}
+
+/* ------------------------------------------------------------------
+ * Highly Responsive Breakpoints (Mobile, Tablet, Desktop)
+ * --------------------------------------------------------------- */
+
+/* Breakpoint 1: Compact Desktops / Tablets Landscape (<= 1100px) */
+@media screen and (max-width: 1100px) {
+	.puck-wrap {
+		width: auto;
+		max-width: 100%;
+		margin: 18px 20px 30px 0;
+	}
+
+	.puck-grid-cards {
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+		gap: 20px;
+	}
+
+	.puck-push-studio-layout {
+		grid-template-columns: 260px minmax(0, 1fr);
+		gap: 20px;
+	}
+}
+
+/* Breakpoint 2: Medium Tablets / Compact Screens (<= 960px) */
+@media screen and (max-width: 960px) {
+	.puck-push-studio-layout {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		gap: 20px;
+	}
+
+	.puck-studio-sidebar,
+	.puck-studio-main {
+		width: 100% !important;
+		max-width: 100% !important;
+		box-sizing: border-box !important;
+	}
+
+	.puck-studio-sidebar {
+		padding: 20px;
+	}
+
+	.puck-studio-repo-list {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+		gap: 10px;
+		width: 100%;
+	}
+
+	.puck-webhook-fields {
+		grid-template-columns: 1fr;
+	}
+}
+
+/* Breakpoint 3: Small Tablets & WordPress Mobile Admin (<= 782px) */
+@media screen and (max-width: 782px) {
+	.puck-wrap {
+		width: auto;
+		max-width: 100%;
+		margin: 14px 12px 30px 12px;
+		padding: 0;
+	}
+
+	.puck-header {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 16px;
+		margin-bottom: 20px;
+	}
+
+	.puck-brand {
+		width: 100%;
+	}
+
+	.puck-header-actions {
+		width: 100%;
+		display: flex;
+		flex-direction: row;
+		flex-wrap: wrap;
+		gap: 10px;
+	}
+
+	.puck-header-actions .puck-btn {
+		flex: 1 1 calc(50% - 10px);
+		min-width: 160px;
+	}
+
+	.puck-diagnostics-bar {
+		padding: 14px 16px;
+		gap: 12px 20px;
+		margin-bottom: 20px;
+	}
+
+	.puck-diag-item {
+		font-size: 12px;
+		flex: 1 1 calc(50% - 12px);
+		min-width: 200px;
+	}
+
+	/* Mobile Tab Sections Grid (Zero Horizontal Scrolling) */
+	.puck-tabs-nav {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 8px;
+		margin-bottom: 20px;
+		border-bottom: none;
+		padding-bottom: 0;
+		overflow-x: visible;
+		overflow-y: visible;
+		width: 100%;
+		box-sizing: border-box;
+	}
+
+	.puck-tab-link {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		padding: 10px 8px;
+		font-size: 12px;
+		font-weight: 600;
+		color: var(--puck-text-body);
+		background: var(--puck-surface);
+		border: 1px solid var(--puck-border);
+		border-radius: var(--puck-radius-md);
+		border-bottom-width: 1px;
+		margin-bottom: 0;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		min-width: 0;
+		box-sizing: border-box;
+		text-align: center;
+		transition: all 0.2s ease;
+		box-shadow: var(--puck-shadow-sm);
+	}
+
+	.puck-tab-link .dashicons {
+		font-size: 16px;
+		width: 16px;
+		height: 16px;
+		flex-shrink: 0;
+	}
+
+	.puck-tab-link.active {
+		background: var(--puck-primary);
+		color: #ffffff;
+		border-color: var(--puck-primary);
+		box-shadow: 0 2px 6px rgba(5, 150, 105, 0.25);
+	}
+
+	.puck-tab-link.active .dashicons {
+		color: #ffffff;
+	}
+
+	.puck-tab-link.active .puck-tab-badge {
+		background: #ffffff;
+		color: var(--puck-primary);
+		border-color: #ffffff;
+	}
+
+	/* First tab (Tracked Repositories) spans full width across both columns */
+	.puck-tabs-nav .puck-tab-link:first-child {
+		grid-column: span 2;
+		padding: 11px 14px;
+		font-size: 13px;
+	}
+
+	.puck-filter-bar {
+		width: 100%;
+		margin-bottom: 20px;
+	}
+
+	.puck-filter-pills {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 4px;
+		width: 100%;
+		padding: 4px;
+		overflow-x: visible;
+		box-sizing: border-box;
+	}
+
+	.puck-filter-pills::-webkit-scrollbar {
+		display: none;
+	}
+
+	.puck-filter-btn {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 4px;
+		width: 100%;
+		min-width: 0;
+		padding: 8px 4px;
+		font-size: 12px;
+		font-weight: 600;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		box-sizing: border-box;
+		text-align: center;
+	}
+
+	.puck-filter-btn .dashicons {
+		font-size: 14px;
+		width: 14px;
+		height: 14px;
+		flex-shrink: 0;
+	}
+
+	.puck-card,
+	.puck-studio-sidebar {
+		padding: 20px;
+		border-radius: var(--puck-radius-md);
+	}
+
+	.puck-grid-cards {
+		grid-template-columns: 1fr;
+		gap: 16px;
+	}
+
+	.puck-card-header {
+		flex-direction: column !important;
+		align-items: flex-start !important;
+		gap: 12px !important;
+	}
+
+	.puck-card-header .puck-btn {
+		width: 100% !important;
+		justify-content: center !important;
+	}
+
+	.puck-form-row,
+	.puck-studio-form-row {
+		flex-direction: column !important;
+		align-items: stretch !important;
+		gap: 16px !important;
+		margin-bottom: 0;
+	}
+
+	.puck-form-row > .puck-field-group,
+	.puck-studio-form-row .puck-field-group {
+		width: 100% !important;
+		max-width: 100% !important;
+		flex: none !important;
+	}
+
+	.puck-field-force-push {
+		padding-bottom: 0 !important;
+		margin-top: 4px;
+		margin-bottom: 4px;
+	}
+
+	.puck-modal-backdrop {
+		padding: 12px;
+	}
+
+	.puck-modal-window {
+		max-width: 100%;
+		max-height: 94vh;
+		display: flex;
+		flex-direction: column;
+	}
+
+	.puck-modal-header {
+		padding: 16px 20px;
+	}
+
+	.puck-modal-body {
+		padding: 18px 20px;
+		max-height: calc(90vh - 140px);
+	}
+
+	.puck-modal-footer {
+		padding: 14px 20px;
+	}
+}
+
+/* Breakpoint 4: Mobile Handheld Devices (<= 600px) */
+@media screen and (max-width: 600px) {
+	.puck-header h1 {
+		font-size: 22px;
+		flex-wrap: wrap;
+		gap: 8px;
+	}
+
+	.puck-logo-icon {
+		width: 42px;
+		height: 42px;
+	}
+
+	.puck-logo-icon img {
+		width: 42px;
+		height: 42px;
+	}
+
+	.puck-diagnostics-bar {
+		display: grid;
+		grid-template-columns: 1fr;
+		gap: 10px;
+		padding: 12px 14px;
+	}
+
+	.puck-diag-item {
+		min-width: 0;
+		width: 100%;
+		font-size: 12px;
+	}
+
+	.puck-repo-card-top {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 10px;
+	}
+
+	.puck-sync-status {
+		align-self: flex-start;
+	}
+
+	.puck-repo-details-grid {
+		grid-template-columns: 1fr;
+		gap: 10px;
+		padding: 12px;
+	}
+
+	.puck-repo-details-grid .puck-detail-col[style*="grid-column"] {
+		grid-column: auto !important;
+	}
+
+	.puck-repo-card-footer {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		gap: 8px;
+		width: 100%;
+		box-sizing: border-box;
+	}
+
+	.puck-repo-card-footer .puck-btn {
+		width: 100%;
+		max-width: 100%;
+		min-width: 0;
+		box-sizing: border-box;
+		font-size: 12px;
+		justify-content: center;
+		padding: 0 8px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.puck-repo-card-actions {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		width: 100%;
+		min-width: 0;
+		box-sizing: border-box;
+	}
+
+	.puck-repo-card-actions .puck-btn {
+		flex: 1 1 50%;
+		min-width: 0;
+		height: 36px;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.puck-studio-repo-list {
+		grid-template-columns: 1fr;
+	}
+
+	.puck-table th,
+	.puck-table td {
+		padding: 10px 12px;
+		font-size: 12px;
+		white-space: nowrap;
+	}
+
+	.puck-modal-footer {
+		flex-direction: column-reverse;
+		gap: 10px;
+		align-items: stretch;
+	}
+
+	.puck-modal-footer .puck-btn {
+		width: 100%;
+	}
+}
+
+/* Breakpoint 5: Small Mobile Phones (<= 440px) */
+@media screen and (max-width: 440px) {
+	.puck-wrap {
+		width: auto;
+		max-width: 100%;
+		padding: 0;
+		margin: 10px 8px 30px 8px;
+	}
+
+	.puck-brand {
+		gap: 12px;
+	}
+
+	.puck-header h1 {
+		font-size: 19px;
+	}
+
+	.puck-header-actions .puck-btn {
+		width: 100%;
+		flex: 1 1 100%;
+	}
+
+	.puck-card,
+	.puck-studio-sidebar {
+		padding: 16px;
+		border-radius: 12px;
+	}
+
+	.puck-card-header h2 {
+		font-size: 17px;
+	}
+
+	.puck-tab-link {
+		padding: 8px 6px;
+		font-size: 11px;
+		gap: 4px;
+	}
+
+	.puck-tab-link .dashicons {
+		font-size: 15px;
+		width: 15px;
+		height: 15px;
+	}
+
+	.puck-tabs-nav .puck-tab-link:first-child {
+		padding: 10px 8px;
+		font-size: 12px;
+	}
+
+	.puck-filter-btn {
+		padding: 7px 3px;
+		font-size: 11px;
+		gap: 3px;
+	}
+
+	.puck-filter-btn .dashicons {
+		font-size: 13px;
+		width: 13px;
+		height: 13px;
+	}
+
+	.puck-repo-card-footer {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		gap: 8px;
+		width: 100%;
+		box-sizing: border-box;
+	}
+
+	.puck-repo-card-footer .puck-btn {
+		width: 100%;
+		max-width: 100%;
+		min-width: 0;
+		box-sizing: border-box;
+		font-size: 12px;
+		justify-content: center;
+		padding: 0 6px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.puck-repo-card-actions {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		width: 100%;
+		min-width: 0;
+		box-sizing: border-box;
+	}
+
+	.puck-repo-card-actions .puck-btn {
+		flex: 1 1 50%;
+		min-width: 0;
+		height: 36px;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.puck-diff-box {
+		padding: 12px;
+		max-height: 280px;
+	}
+
+	.puck-diff-item {
+		font-size: 11px;
+		padding: 6px 8px;
+		word-break: break-all;
+	}
+}
+
+/* ------------------------------------------------------------------
+ * Minimal Native Puck Sync Card (themes.php & plugins.php)
+ * --------------------------------------------------------------- */
+.puck-native-sync-card {
+	position: absolute !important;
+	top: 12px !important;
+	left: 12px !important;
+	z-index: 99 !important;
+	background: rgba(255, 255, 255, 0.95) !important;
+	backdrop-filter: blur(12px) !important;
+	-webkit-backdrop-filter: blur(12px) !important;
+	border: 1px solid rgba(203, 213, 225, 0.9) !important;
+	border-radius: 9999px !important;
+	padding: 4px 6px 4px 10px !important;
+	box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12) !important;
+	display: inline-flex !important;
+	align-items: center !important;
+	gap: 10px !important;
+	max-width: calc(100% - 24px) !important;
+	box-sizing: border-box !important;
+	transition: all 0.2s ease !important;
+	font-family: 'Poppins', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+}
+
+.puck-native-sync-card:hover {
+	box-shadow: 0 6px 18px rgba(15, 23, 42, 0.18) !important;
+	border-color: #059669 !important;
+	transform: translateY(-1px) !important;
+}
+
+.puck-native-sync-card.puck-native-has-update {
+	border-color: #fde68a !important;
+	background: rgba(255, 251, 235, 0.97) !important;
+}
+
+.puck-native-pill-content {
+	display: inline-flex !important;
+	align-items: center !important;
+	gap: 6px !important;
+}
+
+.puck-native-svg-icon {
+	width: 14px !important;
+	height: 14px !important;
+	flex-shrink: 0 !important;
+	vertical-align: middle !important;
+}
+
+.puck-native-pill-title {
+	font-size: 11px !important;
+	font-weight: 700 !important;
+	letter-spacing: 0.02em !important;
+	color: #0f172a !important;
+	white-space: nowrap !important;
+}
+
+.puck-native-pill-status {
+	font-size: 10px !important;
+	font-weight: 600 !important;
+	padding: 2px 8px !important;
+	border-radius: 9999px !important;
+	white-space: nowrap !important;
+	line-height: 1.3 !important;
+}
+
+.puck-native-pill-action {
+	display: inline-flex !important;
+	align-items: center !important;
+}
+
+.puck-native-btn-deploy {
+	height: 24px !important;
+	line-height: 24px !important;
+	padding: 0 10px !important;
+	font-size: 11px !important;
+	font-weight: 600 !important;
+	border-radius: 9999px !important;
+	white-space: nowrap !important;
+	display: inline-flex !important;
+	align-items: center !important;
+	gap: 4px !important;
+	background: #059669 !important;
+	color: #ffffff !important;
+	border: none !important;
+	box-shadow: 0 2px 4px rgba(5, 150, 105, 0.25) !important;
+	cursor: pointer !important;
+	transition: all 0.15s ease !important;
+}
+
+.puck-native-btn-deploy:hover {
+	background: #047857 !important;
+	transform: translateY(-1px) !important;
+}
+
+.puck-native-btn-deploy .dashicons {
+	font-size: 13px !important;
+	width: 13px !important;
+	height: 13px !important;
+	line-height: 13px !important;
+}
+
+.puck-native-overlay-bar {
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	background: #f8fafc;
+	border: 1px solid #e2e8f0;
+	border-radius: 10px;
+	padding: 6px 12px;
+	margin-right: 10px;
+	font-size: 12px;
+	color: #334155;
+}
+
+.puck-native-plugin-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	margin-left: 10px;
+	vertical-align: middle;
+}
+
+/* ------------------------------------------------------------------
+ * WordPress Dashboard Widget Styles (#puck_sync_dashboard_widget)
+ * --------------------------------------------------------------- */
+#puck_sync_dashboard_widget .inside {
+	padding: 0 !important;
+	margin: 0 !important;
+}
+
+/* ------------------------------------------------------------------
+ * WordPress Dashboard Widget Styles (#puck_sync_dashboard_widget)
+ * --------------------------------------------------------------- */
+#puck_sync_dashboard_widget .inside {
+	margin: 0 !important;
+	padding: 0 !important;
+}
+
+.puck-dashboard-widget-content {
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif;
+	color: #0f172a;
+	background: #ffffff;
+}
+
+/* Header Stats Bar */
+.puck-widget-stats-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 10px 14px;
+	background: #f8fafc;
+	border-bottom: 1px solid #e2e8f0;
+	box-sizing: border-box;
+}
+
+.puck-widget-brand-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.puck-widget-logo-icon {
+	width: 22px !important;
+	height: 22px !important;
+	max-width: 22px !important;
+	max-height: 22px !important;
+	object-fit: contain !important;
+	border: none !important;
+	border-radius: 0 !important;
+	box-shadow: none !important;
+	background: transparent !important;
+	padding: 0 !important;
+	margin: 0 !important;
+	flex-shrink: 0 !important;
+	display: block !important;
+}
+
+.puck-widget-metrics-group {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	background: #ffffff;
+	padding: 3px 10px;
+	border: 1px solid #e2e8f0;
+	border-radius: 9999px;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02);
+}
+
+.puck-widget-stat {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	line-height: 1;
+}
+
+.puck-widget-stat-val {
+	font-size: 11.5px;
+	font-weight: 700;
+	color: #0f172a;
+	line-height: 1;
+}
+
+.puck-widget-stat-lbl {
+	font-size: 9.5px;
+	font-weight: 600;
+	color: #64748b;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	line-height: 1;
+}
+
+.puck-widget-stat-sep {
+	color: #cbd5e1;
+	font-size: 10px;
+	line-height: 1;
+}
+
+.puck-text-amber {
+	color: #d97706 !important;
+}
+
+.puck-text-emerald {
+	color: #059669 !important;
+}
+
+/* List Items Container */
+.puck-widget-list {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 12px 14px;
+	max-height: 420px;
+	overflow-y: auto;
+	box-sizing: border-box;
+}
+
+/* Repository Item Card */
+.puck-widget-item {
+	display: flex;
+	flex-direction: column;
+	background: #ffffff;
+	border: 1px solid #e2e8f0;
+	border-radius: 8px;
+	padding: 12px 13px;
+	gap: 10px;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02);
+	transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+	box-sizing: border-box;
+}
+
+.puck-widget-item:hover {
+	border-color: #cbd5e1;
+	box-shadow: 0 4px 12px -2px rgba(0, 0, 0, 0.05);
+}
+
+/* Item Header */
+#puck_sync_dashboard_widget .puck-widget-item-header {
+	display: flex !important;
+	align-items: center !important;
+	justify-content: space-between !important;
+	gap: 8px !important;
+	min-height: 22px !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	line-height: 1 !important;
+}
+
+#puck_sync_dashboard_widget .puck-widget-item-title-box {
+	display: inline-flex !important;
+	align-items: center !important;
+	gap: 7px !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	line-height: 1 !important;
+}
+
+#puck_sync_dashboard_widget .puck-widget-item-name {
+	font-size: 13.5px !important;
+	font-weight: 700 !important;
+	color: #0f172a !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	line-height: 1 !important;
+	letter-spacing: -0.01em !important;
+	display: inline-flex !important;
+	align-items: center !important;
+	vertical-align: middle !important;
+}
+
+#puck_sync_dashboard_widget .puck-widget-pill {
+	font-size: 9.5px !important;
+	font-weight: 700 !important;
+	text-transform: uppercase !important;
+	letter-spacing: 0.05em !important;
+	padding: 0 6px !important;
+	border-radius: 4px !important;
+	height: 18px !important;
+	line-height: 18px !important;
+	display: inline-flex !important;
+	align-items: center !important;
+	justify-content: center !important;
+	margin: 0 !important;
+	box-sizing: border-box !important;
+	vertical-align: middle !important;
+}
+
+#puck_sync_dashboard_widget .puck-type-badge-theme {
+	background: #f5f3ff !important;
+	color: #7c3aed !important;
+	border: 1px solid #ede9fe !important;
+}
+
+#puck_sync_dashboard_widget .puck-type-badge-plugin {
+	background: #eff6ff !important;
+	color: #2563eb !important;
+	border: 1px solid #dbeafe !important;
+}
+
+/* Status Pill in Card Header */
+#puck_sync_dashboard_widget .puck-widget-item-status-box {
+	display: inline-flex !important;
+	align-items: center !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	line-height: 1 !important;
+}
+
+#puck_sync_dashboard_widget .puck-widget-item-status-box .puck-badge {
+	display: inline-flex !important;
+	align-items: center !important;
+	justify-content: center !important;
+	gap: 5px !important;
+	padding: 0 8px !important;
+	height: 20px !important;
+	line-height: 20px !important;
+	font-size: 11px !important;
+	font-weight: 600 !important;
+	border-radius: 9999px !important;
+	margin: 0 !important;
+	box-sizing: border-box !important;
+	vertical-align: middle !important;
+}
+
+#puck_sync_dashboard_widget .puck-widget-item-status-box .puck-badge-emerald {
+	background: #ecfdf5 !important;
+	color: #059669 !important;
+	border: 1px solid #a7f3d0 !important;
+}
+
+#puck_sync_dashboard_widget .puck-widget-item-status-box .puck-badge-emerald .puck-dot {
+	width: 6px !important;
+	height: 6px !important;
+	border-radius: 50% !important;
+	background: #10b981 !important;
+	display: inline-block !important;
+	box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2) !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	flex-shrink: 0 !important;
+}
+
+#puck_sync_dashboard_widget .puck-widget-item-status-box .puck-badge-amber {
+	background: #fffbeb !important;
+	color: #d97706 !important;
+	border: 1px solid #fde68a !important;
+}
+
+#puck_sync_dashboard_widget .puck-widget-item-status-box .puck-badge-amber .puck-dot {
+	width: 6px !important;
+	height: 6px !important;
+	border-radius: 50% !important;
+	background: #f59e0b !important;
+	display: inline-block !important;
+	box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25) !important;
+	animation: puckPulseDot 2s infinite ease-in-out;
+	margin: 0 !important;
+	padding: 0 !important;
+	flex-shrink: 0 !important;
+}
+
+@keyframes puckPulseDot {
+	0%, 100% { opacity: 1; transform: scale(1); }
+	50% { opacity: 0.5; transform: scale(0.85); }
+}
+
+/* Meta Chips Row */
+.puck-widget-item-details-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+
+.puck-widget-detail-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	font-size: 11px;
+	font-weight: 500;
+	color: #475569;
+	background: #f8fafc;
+	padding: 0 7px;
+	border-radius: 5px;
+	border: 1px solid #e2e8f0;
+	height: 22px;
+	box-sizing: border-box;
+	line-height: 1;
+	transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.puck-widget-detail-chip:hover {
+	background: #f1f5f9;
+	border-color: #cbd5e1;
+	color: #1e293b;
+}
+
+.puck-meta-svg {
+	display: inline-block;
+	vertical-align: middle;
+	flex-shrink: 0;
+	color: #64748b;
+}
+
+.puck-widget-detail-chip code {
+	background: transparent !important;
+	padding: 0 !important;
+	margin: 0 !important;
+	border: none !important;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+	font-size: 10.5px !important;
+	color: #0f172a !important;
+	font-weight: 600 !important;
+	line-height: 1 !important;
+}
+
+.puck-widget-detail-chip span {
+	line-height: 1;
+}
+
+/* Action Buttons Grid (Symmetrical 50/50 layout) */
+.puck-widget-item-actions {
+	display: grid !important;
+	grid-template-columns: 1fr 1fr !important;
+	gap: 8px !important;
+	width: 100% !important;
+	margin-top: 2px !important;
+	box-sizing: border-box !important;
+}
+
+.puck-widget-btn-deploy,
+.puck-widget-btn-studio {
+	height: 30px !important;
+	min-height: 30px !important;
+	max-height: 30px !important;
+	line-height: 28px !important;
+	padding: 0 10px !important;
+	font-family: inherit !important;
+	font-size: 11.5px !important;
+	font-weight: 600 !important;
+	border-radius: 6px !important;
+	white-space: nowrap !important;
+	display: inline-flex !important;
+	align-items: center !important;
+	justify-content: center !important;
+	gap: 6px !important;
+	cursor: pointer !important;
+	margin: 0 !important;
+	box-sizing: border-box !important;
+	vertical-align: middle !important;
+	text-decoration: none !important;
+	transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1) !important;
+}
+
+.puck-action-svg {
+	display: inline-block;
+	vertical-align: middle;
+	flex-shrink: 0;
+}
+
+/* Deploy Button (Primary when update is available) */
+.puck-widget-btn-primary {
+	background: #059669 !important;
+	color: #ffffff !important;
+	border: 1px solid #047857 !important;
+	box-shadow: 0 1px 2px rgba(5, 150, 105, 0.25) !important;
+}
+
+.puck-widget-btn-primary .puck-action-svg {
+	color: #ffffff !important;
+}
+
+.puck-widget-btn-primary:hover {
+	background: #047857 !important;
+	border-color: #065f46 !important;
+	color: #ffffff !important;
+	box-shadow: 0 2px 4px rgba(5, 150, 105, 0.3) !important;
+}
+
+/* Deploy Button (Secondary when in sync) */
+.puck-widget-btn-secondary {
+	background: #ffffff !important;
+	color: #1e293b !important;
+	border: 1px solid #cbd5e1 !important;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02) !important;
+}
+
+.puck-widget-btn-secondary .puck-action-svg {
+	color: #059669 !important;
+}
+
+.puck-widget-btn-secondary:hover {
+	background: #f8fafc !important;
+	border-color: #94a3b8 !important;
+	color: #059669 !important;
+}
+
+/* Studio Button */
+.puck-widget-btn-studio {
+	background: #ffffff !important;
+	border: 1px solid #cbd5e1 !important;
+	color: #1e293b !important;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02) !important;
+}
+
+.puck-widget-btn-studio .puck-action-svg {
+	color: #64748b !important;
+	transition: color 0.15s ease;
+}
+
+.puck-widget-btn-studio:hover {
+	background: #f8fafc !important;
+	border-color: #94a3b8 !important;
+	color: #2563eb !important;
+}
+
+.puck-widget-btn-studio:hover .puck-action-svg {
+	color: #2563eb !important;
+}
+
+.puck-widget-btn-deploy:active,
+.puck-widget-btn-studio:active {
+	transform: scale(0.98) !important;
+}
+
+/* Empty State */
+.puck-widget-empty {
+	text-align: center;
+	padding: 32px 20px;
+}
+
+.puck-widget-empty-icon {
+	width: 48px;
+	height: 48px;
+	border-radius: 50%;
+	background: #f1f5f9;
+	color: #94a3b8;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	margin-bottom: 12px;
+}
+
+.puck-widget-empty-icon .dashicons {
+	font-size: 24px;
+	width: 24px;
+	height: 24px;
+}
+
+.puck-widget-empty p {
+	font-size: 13px;
+	color: #64748b;
+	margin: 0 0 16px 0;
+}

@@ -1,0 +1,76 @@
+<?php
+/**
+ * Plugin Name:       Puck Push & Pull
+ * Plugin URI:        https://wordpress.org/plugins/puck-push-pull/
+ * Description:       Multi-platform bidirectional Git synchronization engine for WordPress. Push and deploy themes and plugins across GitHub, GitLab, Bitbucket, Gitea, Azure DevOps, and AWS CodeCommit.
+ * Version:           1.0.20
+ * Requires at least: 6.0
+ * Requires PHP:      7.4
+ * Author:            Harsh Trivedi
+ * Author URI:        https://harsh98trivedi.github.io/
+ * License:           GPLv2 or later
+ * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
+ * Text Domain:       puck-push-pull
+ * Domain Path:       /languages
+ *
+ * @package           Puck_Push_Pull
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+// Plugin Core Constants.
+define( 'PUCK_VERSION', '1.0.35' );
+define( 'PUCK_DB_VERSION', '1.0.0' );
+define( 'PUCK_PLUGIN_FILE', __FILE__ );
+define( 'PUCK_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
+define( 'PUCK_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
+define( 'PUCK_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );
+
+// Load Subsystems.
+require_once PUCK_PLUGIN_DIR . 'includes/class-puck-secret-vault.php';
+require_once PUCK_PLUGIN_DIR . 'includes/class-puck-audit-logger.php';
+require_once PUCK_PLUGIN_DIR . 'includes/class-puck-repository-registry.php';
+require_once PUCK_PLUGIN_DIR . 'includes/class-puck-manifest-scanner.php';
+require_once PUCK_PLUGIN_DIR . 'includes/class-puck-backup-manager.php';
+require_once PUCK_PLUGIN_DIR . 'includes/class-puck-folder-normalizer.php';
+require_once PUCK_PLUGIN_DIR . 'includes/class-puck-silent-upgrader.php';
+require_once PUCK_PLUGIN_DIR . 'includes/class-puck-update-manager.php';
+require_once PUCK_PLUGIN_DIR . 'includes/class-puck-push-manager.php';
+require_once PUCK_PLUGIN_DIR . 'includes/class-puck-webhook-controller.php';
+require_once PUCK_PLUGIN_DIR . 'includes/class-puck-rest-api.php';
+require_once PUCK_PLUGIN_DIR . 'includes/class-puck-admin.php';
+require_once PUCK_PLUGIN_DIR . 'includes/class-puck-activator.php';
+require_once PUCK_PLUGIN_DIR . 'includes/class-puck-deactivator.php';
+require_once PUCK_PLUGIN_DIR . 'includes/class-puck-plugin.php';
+
+// Provider SPI & Drivers.
+require_once PUCK_PLUGIN_DIR . 'providers/interface-puck-provider.php';
+require_once PUCK_PLUGIN_DIR . 'providers/class-puck-abstract-provider.php';
+require_once PUCK_PLUGIN_DIR . 'providers/class-puck-provider-github.php';
+require_once PUCK_PLUGIN_DIR . 'providers/class-puck-provider-gitlab.php';
+require_once PUCK_PLUGIN_DIR . 'providers/class-puck-provider-bitbucket.php';
+require_once PUCK_PLUGIN_DIR . 'providers/class-puck-provider-gitea.php';
+require_once PUCK_PLUGIN_DIR . 'providers/class-puck-provider-codeberg.php';
+require_once PUCK_PLUGIN_DIR . 'providers/class-puck-provider-azure.php';
+require_once PUCK_PLUGIN_DIR . 'providers/class-puck-provider-aws.php';
+require_once PUCK_PLUGIN_DIR . 'providers/class-puck-provider-generic-cli.php';
+
+// WP-CLI Support.
+if ( defined( 'WP_CLI' ) && WP_CLI ) {
+	require_once PUCK_PLUGIN_DIR . 'includes/class-puck-cli.php';
+}
+
+// Lifecycle Hooks.
+register_activation_hook( __FILE__, array( 'Puck_Activator', 'activate' ) );
+register_deactivation_hook( __FILE__, array( 'Puck_Deactivator', 'deactivate' ) );
+
+/**
+ * Boots the master plugin container on plugins_loaded.
+ *
+ * @return Puck_Plugin
+ */
+function puck_push_pull() {
+	return Puck_Plugin::instance();
+}
+
+add_action( 'plugins_loaded', 'puck_push_pull' );
