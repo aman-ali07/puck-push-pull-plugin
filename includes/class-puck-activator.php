@@ -64,7 +64,7 @@ class Puck_Activator {
 	}
 
 	/**
-	 * Creates or updates both plugin tables.
+	 * Creates or updates the plugin's three tables.
 	 *
 	 * @return void
 	 */
