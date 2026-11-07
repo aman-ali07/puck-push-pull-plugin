@@ -2,7 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [ main ]
+    # Work happens on release/<version>; main only receives shipped releases.
+    # Triggering on main alone would leave the active branch untested.
+    branches: [ main, 'release/**' ]
   pull_request:
   workflow_dispatch:
 

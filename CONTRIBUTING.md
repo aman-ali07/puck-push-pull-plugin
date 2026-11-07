@@ -80,6 +80,21 @@ Follow the existing WordPress-native style:
 - Integration/E2E tests do not exist yet. If you add them, create `tests/integration/` and add the suite back to `phpunit.xml`.
 - Record the output of `composer test` in your pull request description.
 
+## Branches
+
+All work happens on the current release branch, `release/<version>` (`release/1.1.0`
+today). `main` mirrors what has shipped and only moves when a version is released —
+do not open pull requests against it. Send changes to the release branch instead:
+
+```bash
+git switch release/1.1.0
+git pull --ff-only
+# ... work ...
+git push origin release/1.1.0
+```
+
+A pull request into `main` is only for shipping a version.
+
 ## Pull requests
 
 1. Keep the diff focused — no unrelated refactors or formatting churn.
