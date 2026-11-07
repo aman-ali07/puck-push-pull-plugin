@@ -30,6 +30,8 @@ final class SilentUpgraderTest extends TestCase {
 		Functions\when( 'wp_json_encode' )->alias( 'json_encode' );
 		Functions\when( 'current_time' )->justReturn( '2026-11-06 12:00:00' );
 		Functions\when( 'get_current_user_id' )->justReturn( 0 );
+		Functions\when( 'wp_clean_themes_cache' )->justReturn( true );
+		Functions\when( 'wp_clean_plugins_cache' )->justReturn( true );
 	}
 
 	public function test_upgrade_aborts_with_error_when_backup_fails(): void {
@@ -219,6 +221,175 @@ final class SilentUpgraderTest extends TestCase {
 		$this->assertStringContainsString( 'Manual restore required', $row['message'] );
 		$this->assertStringContainsString( 'puck-demo-theme.zip', $row['message'], 'The operator needs to know which archive to restore from.' );
 
+		rmdir( $dir );
+	}
+
+	/**
+	 * Backup double that records restores without touching the filesystem.
+	 *
+	 * @return \Puck_Backup_Manager
+	 */
+	private function snapshot_double() {
+		return new class() extends \Puck_Backup_Manager {
+			/**
+			 * Recorded restores.
+			 *
+			 * @var array<int, array{0: string, 1: string}>
+			 */
+			public $restored = array();
+
+			/**
+			 * @param string $slug Slug.
+			 * @param string $type Entity type.
+			 * @return string
+			 */
+			public function create_snapshot( $slug, $type = 'theme' ) {
+				return '/tmp/puck-snapshot.zip';
+			}
+
+			/**
+			 * @param string $backup_zip Snapshot path.
+			 * @param string $destination Target directory.
+			 * @return bool
+			 */
+			public function restore_snapshot( $backup_zip, $destination ) {
+				$this->restored[] = array( $backup_zip, $destination );
+
+				return true;
+			}
+		};
+	}
+
+	/**
+	 * A package with the wrong internal structure extracts "successfully" but
+	 * cannot be loaded by WordPress. Without this check the site is left with a
+	 * broken theme and a report saying the deploy worked.
+	 */
+	public function test_theme_without_style_css_is_rolled_back(): void {
+		$dir = sys_get_temp_dir() . '/puck-health-' . uniqid();
+		mkdir( $dir );
+
+		$backup                              = $this->snapshot_double();
+		$GLOBALS['puck_test_upgrade_result'] = true;
+
+		$result = ( new \Puck_Silent_Upgrader( $this->registry_at( $dir ), $backup ) )->upgrade( 'demo-theme', 'theme' );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'puck_deploy_unhealthy', $result->get_error_code() );
+		$this->assertStringContainsString( 'style.css', $result->get_error_message() );
+		$this->assertCount( 1, $backup->restored, 'An unhealthy deploy must restore the warm snapshot.' );
+		$this->assertSame( 'failed', $this->wpdb->inserts[0]['data']['status'] );
+
+		rmdir( $dir );
+	}
+
+	/**
+	 * A style.css without a Theme Name header is not a loadable theme either;
+	 * presence of the file alone would be too weak a check.
+	 */
+	public function test_theme_with_style_css_but_no_header_is_rolled_back(): void {
+		$dir = sys_get_temp_dir() . '/puck-health-' . uniqid();
+		mkdir( $dir );
+		file_put_contents( $dir . '/style.css', "body { color: red; }\n" );
+
+		$backup                              = $this->snapshot_double();
+		$GLOBALS['puck_test_upgrade_result'] = true;
+
+		$result = ( new \Puck_Silent_Upgrader( $this->registry_at( $dir ), $backup ) )->upgrade( 'demo-theme', 'theme' );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'puck_deploy_unhealthy', $result->get_error_code() );
+		$this->assertStringContainsString( 'Theme Name', $result->get_error_message() );
+
+		unlink( $dir . '/style.css' );
+		rmdir( $dir );
+	}
+
+	/**
+	 * The happy path must not be disturbed: a valid theme is accepted and no
+	 * rollback fires.
+	 */
+	public function test_healthy_theme_completes_without_rollback(): void {
+		$dir = sys_get_temp_dir() . '/puck-health-' . uniqid();
+		mkdir( $dir );
+		file_put_contents( $dir . '/style.css', "/*\nTheme Name: Demo Theme\nVersion: 1.0\n*/\n" );
+
+		$backup                              = $this->snapshot_double();
+		$GLOBALS['puck_test_upgrade_result'] = true;
+
+		$result = ( new \Puck_Silent_Upgrader( $this->registry_at( $dir ), $backup ) )->upgrade( 'demo-theme', 'theme' );
+
+		$this->assertTrue( $result, 'A structurally valid theme must deploy.' );
+		$this->assertCount( 0, $backup->restored, 'A healthy deploy must not roll back.' );
+		$this->assertFileExists( $dir . '/.gitcommit' );
+
+		unlink( $dir . '/style.css' );
+		unlink( $dir . '/.gitcommit' );
+		rmdir( $dir );
+	}
+
+	/**
+	 * A plugin directory with no PHP file cannot be a plugin.
+	 */
+	public function test_plugin_without_php_file_is_rolled_back(): void {
+		$dir = sys_get_temp_dir() . '/puck-health-' . uniqid();
+		mkdir( $dir );
+		file_put_contents( $dir . '/readme.txt', "Nothing to load.\n" );
+
+		$registry = new class( $dir ) extends \Puck_Repository_Registry {
+			/**
+			 * @var string
+			 */
+			private $dir;
+
+			/**
+			 * @param string $dir Entity directory.
+			 */
+			public function __construct( $dir ) {
+				$this->dir = $dir;
+			}
+
+			/**
+			 * @param string      $slug Slug.
+			 * @param string|null $type Entity type.
+			 * @return array
+			 */
+			public function get_by_slug( $slug, $type = null ) {
+				return array(
+					'id'              => 'plugin-' . $slug,
+					'type'            => 'plugin',
+					'slug'            => $slug,
+					'last_commit_sha' => 'abc123',
+				);
+			}
+
+			/**
+			 * @param array $repo Repository record.
+			 * @return string
+			 */
+			public function get_entity_path( array $repo ) {
+				return $this->dir;
+			}
+
+			/**
+			 * @param array $repo Repository record.
+			 * @return string
+			 */
+			public function resolve_plugin_file( array $repo ) {
+				return 'demo-plugin/demo-plugin.php';
+			}
+		};
+
+		$backup                              = $this->snapshot_double();
+		$GLOBALS['puck_test_upgrade_result'] = true;
+
+		$result = ( new \Puck_Silent_Upgrader( $registry, $backup ) )->upgrade( 'demo-plugin', 'plugin' );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'puck_deploy_unhealthy', $result->get_error_code() );
+		$this->assertCount( 1, $backup->restored );
+
+		unlink( $dir . '/readme.txt' );
 		rmdir( $dir );
 	}
 }

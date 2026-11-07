@@ -150,6 +150,18 @@ class Puck_Silent_Upgrader {
 			return $result;
 		}
 
+		// 2b. Post-deployment health check. WordPress decides success purely on
+		// extraction, so a package with the wrong internal structure (a nested
+		// wrapper directory, a missing entry file) installs "successfully" and
+		// leaves a broken entity live. The snapshot is still warm, so a failed
+		// check is recoverable here.
+		$health = $this->check_deployed_entity( $repo, $type );
+		if ( is_wp_error( $health ) ) {
+			$this->rollback_failed_deploy( $repo, $backup_res, $health );
+
+			return $health;
+		}
+
 		// 3. Update stamp file (.gitcommit) and registry state.
 		$dir = $this->registry->get_entity_path( $repo );
 		if ( ! empty( $repo['last_commit_sha'] ) && is_dir( $dir ) ) {
@@ -170,6 +182,51 @@ class Puck_Silent_Upgrader {
 			wp_clean_themes_cache();
 		} else {
 			wp_clean_plugins_cache();
+		}
+
+		return true;
+	}
+
+	/**
+	 * Verifies the deployed entity is structurally usable.
+	 *
+	 * Only the checks WordPress itself requires are enforced — a theme without a
+	 * `style.css` carrying a `Theme Name` header cannot be loaded at all, and a
+	 * plugin with no top-level PHP file is not a plugin. Anything stricter would
+	 * reject valid packages, and a false positive here rolls back a good deploy.
+	 *
+	 * @param array  $repo Repository record.
+	 * @param string $type 'theme' or 'plugin'.
+	 * @return true|WP_Error
+	 */
+	protected function check_deployed_entity( array $repo, $type ) {
+		$dir = $this->registry->get_entity_path( $repo );
+
+		if ( ! is_string( $dir ) || ! is_dir( $dir ) ) {
+			return new WP_Error( 'puck_deploy_unhealthy', 'Deployment reported success but the target directory does not exist.' );
+		}
+
+		if ( 'theme' === $type ) {
+			$stylesheet = trailingslashit( $dir ) . 'style.css';
+
+			if ( ! is_readable( $stylesheet ) ) {
+				return new WP_Error( 'puck_deploy_unhealthy', 'Deployment reported success but the theme has no readable style.css.' );
+			}
+
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- reads the header block of a local file just validated as readable inside the deployed entity.
+			$header = (string) file_get_contents( $stylesheet, false, null, 0, 8192 );
+
+			if ( ! preg_match( '/^[ \t\/*#@]*Theme Name:/mi', $header ) ) {
+				return new WP_Error( 'puck_deploy_unhealthy', 'Deployment reported success but style.css declares no Theme Name header.' );
+			}
+
+			return true;
+		}
+
+		$php_files = glob( trailingslashit( $dir ) . '*.php' );
+
+		if ( ! is_array( $php_files ) || empty( $php_files ) ) {
+			return new WP_Error( 'puck_deploy_unhealthy', 'Deployment reported success but the plugin contains no top-level PHP file.' );
 		}
 
 		return true;
