@@ -187,3 +187,102 @@ if ( ! class_exists( 'WP_REST_Request' ) ) {
 		}
 	}
 }
+
+if ( ! class_exists( 'Puck_Test_Cli_Halt' ) ) {
+	/**
+	 * Thrown by the WP_CLI::halt() double so a test can observe the exit code
+	 * instead of terminating the process.
+	 */
+	class Puck_Test_Cli_Halt extends \RuntimeException {
+	}
+}
+
+if ( ! class_exists( 'WP_CLI' ) ) {
+	/**
+	 * Minimal WP_CLI double. Records output and the exit code a command asked
+	 * for; halt() throws so control never returns to the command under test.
+	 */
+	class WP_CLI {
+
+		/**
+		 * Printed lines.
+		 *
+		 * @var string[]
+		 */
+		public static $messages = array();
+
+		/**
+		 * Last requested exit code, or null when the command never halted.
+		 *
+		 * @var int|null
+		 */
+		public static $exit_code = null;
+
+		/**
+		 * Clears recorded state between tests.
+		 *
+		 * @return void
+		 */
+		public static function reset() {
+			self::$messages  = array();
+			self::$exit_code = null;
+		}
+
+		/**
+		 * @param string $message  Message.
+		 * @param bool   $exit_now Whether to terminate.
+		 * @return bool
+		 */
+		public static function error( $message, $exit_now = true ) {
+			self::$messages[] = 'Error: ' . $message;
+
+			if ( $exit_now ) {
+				self::$exit_code = 1;
+				throw new Puck_Test_Cli_Halt( 'WP_CLI::error', 1 );
+			}
+
+			return true;
+		}
+
+		/**
+		 * @param string $message Message.
+		 * @return void
+		 */
+		public static function success( $message ) {
+			self::$messages[] = 'Success: ' . $message;
+		}
+
+		/**
+		 * @param string $message Message.
+		 * @return void
+		 */
+		public static function line( $message = '' ) {
+			self::$messages[] = (string) $message;
+		}
+
+		/**
+		 * @param string $message Message.
+		 * @return string
+		 */
+		public static function colorize( $message ) {
+			return preg_replace( '/%[a-zA-Z]/', '', (string) $message );
+		}
+
+		/**
+		 * @param int $code Exit code.
+		 * @return void
+		 */
+		public static function halt( $code = 0 ) {
+			self::$exit_code = (int) $code;
+			throw new Puck_Test_Cli_Halt( 'WP_CLI::halt', (int) $code );
+		}
+
+		/**
+		 * @param string $name     Command name.
+		 * @param mixed  $callable Callback.
+		 * @param array  $args     Arguments.
+		 * @return void
+		 */
+		public static function add_command( $name, $callable, $args = array() ) {}
+	}
+}

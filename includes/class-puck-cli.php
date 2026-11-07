@@ -18,6 +18,61 @@ defined( 'ABSPATH' ) || exit;
 class Puck_CLI {
 
 	/**
+	 * Exit code: the command did what was asked.
+	 */
+	const EXIT_SUCCESS = 0;
+
+	/**
+	 * Exit code: system or provider failure — network, authentication,
+	 * extraction. Retrying may work.
+	 */
+	const EXIT_FAILURE = 1;
+
+	/**
+	 * Exit code: the request itself was wrong — unknown slug, missing provider
+	 * driver, missing target directory. Repeating it will fail identically.
+	 */
+	const EXIT_USAGE = 2;
+
+	/**
+	 * Exit code: tracked state diverges from expectation — uncommitted drift
+	 * reported by `diff`, or a rollback with no snapshot to restore. This is
+	 * the code a pipeline should branch on.
+	 */
+	const EXIT_DIVERGENCE = 3;
+
+	/**
+	 * Reports an error and exits with a specific code.
+	 *
+	 * `WP_CLI::error()` always exits 1, which collapses "you passed a bad slug"
+	 * and "the provider is unreachable" into the same signal. The message is
+	 * therefore printed without exiting, and the code is chosen by the caller.
+	 *
+	 * @param string $message Message to print.
+	 * @param int    $code    Exit code.
+	 * @return void
+	 */
+	private function fail( $message, $code = self::EXIT_FAILURE ) {
+		WP_CLI::error( $message, false );
+		WP_CLI::halt( $code );
+	}
+
+	/**
+	 * Reports a WP_Error, deriving the exit code from its error code.
+	 *
+	 * @param string   $message Message prefix.
+	 * @param WP_Error $error   Error to report.
+	 * @return void
+	 */
+	private function fail_wp_error( $message, $error ) {
+		$usage_codes = array( 'puck_repo_not_found', 'puck_provider_not_found', 'puck_dir_not_found' );
+
+		$code = in_array( $error->get_error_code(), $usage_codes, true ) ? self::EXIT_USAGE : self::EXIT_FAILURE;
+
+		$this->fail( $message . $error->get_error_message(), $code );
+	}
+
+	/**
 	 * Displays synchronization status of tracked repositories.
 	 *
 	 * ## OPTIONS
@@ -53,7 +108,7 @@ class Puck_CLI {
 		if ( ! empty( $args[0] ) ) {
 			$repo = $registry->get_by_slug( $args[0] );
 			if ( ! $repo ) {
-				WP_CLI::error( sprintf( 'No repository found for slug "%s".', $args[0] ) );
+				$this->fail( sprintf( 'No repository found for slug "%s".', $args[0] ), self::EXIT_USAGE );
 			}
 			$all = array( $repo['id'] => $repo );
 		}
@@ -119,7 +174,7 @@ class Puck_CLI {
 		$repo     = $registry->get_by_slug( $slug, $type );
 
 		if ( ! $repo ) {
-			WP_CLI::error( sprintf( 'Repository "%s" not found in registry.', $slug ) );
+			$this->fail( sprintf( 'Repository "%s" not found in registry.', $slug ), self::EXIT_USAGE );
 		}
 
 		WP_CLI::line( sprintf( 'Deploying latest remote version of %s (%s)...', $slug, $type ) );
@@ -131,7 +186,7 @@ class Puck_CLI {
 
 		$result = puck_push_pull()->silent_upgrader->upgrade( $slug, $type );
 		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( 'Deployment failed: ' . $result->get_error_message() );
+			$this->fail_wp_error( 'Deployment failed: ', $result );
 		}
 
 		$registry->update_status( $repo['id'], 'in_sync', '', 'CLI Pull & Deploy' );
@@ -161,12 +216,12 @@ class Puck_CLI {
 		$repo     = $registry->get_by_slug( $slug );
 
 		if ( ! $repo ) {
-			WP_CLI::error( sprintf( 'Repository "%s" not found.', $slug ) );
+			$this->fail( sprintf( 'Repository "%s" not found.', $slug ), self::EXIT_USAGE );
 		}
 
 		$delta = puck_push_pull()->push_manager->get_diff( $repo['id'] );
 		if ( is_wp_error( $delta ) ) {
-			WP_CLI::error( $delta->get_error_message() );
+			$this->fail_wp_error( '', $delta );
 		}
 
 		WP_CLI::line( sprintf( 'Differential Scan for %s (Total changes: %d):', $slug, $delta['total_changes'] ) );
@@ -194,7 +249,13 @@ class Puck_CLI {
 
 		if ( 0 === $delta['total_changes'] ) {
 			WP_CLI::line( '  No changes detected.' );
+
+			return;
 		}
+
+		// Drift exists. Exiting 0 here is why `wp puck diff` could never gate a
+		// pipeline; the whole point of the command is to answer "is the tree clean?".
+		WP_CLI::halt( self::EXIT_DIVERGENCE );
 	}
 
 	/**
@@ -234,14 +295,14 @@ class Puck_CLI {
 		$repo     = $registry->get_by_slug( $slug );
 
 		if ( ! $repo ) {
-			WP_CLI::error( sprintf( 'Repository "%s" not found.', $slug ) );
+			$this->fail( sprintf( 'Repository "%s" not found.', $slug ), self::EXIT_USAGE );
 		}
 
 		WP_CLI::line( sprintf( 'Scanning and pushing changes for %s...', $slug ) );
 
 		$result = puck_push_pull()->push_manager->execute_push( $repo['id'], $message, $branch, $force );
 		if ( is_wp_error( $result ) ) {
-			WP_CLI::error( 'Push failed: ' . $result->get_error_message() );
+			$this->fail_wp_error( 'Push failed: ', $result );
 		}
 
 		WP_CLI::success( sprintf( 'Successfully pushed %d file(s) with commit %s!', $result['files_count'], substr( $result['new_commit_sha'], 0, 8 ) ) );
@@ -270,12 +331,12 @@ class Puck_CLI {
 		$repo     = $registry->get_by_slug( $slug );
 
 		if ( ! $repo ) {
-			WP_CLI::error( sprintf( 'Repository "%s" not found.', $slug ) );
+			$this->fail( sprintf( 'Repository "%s" not found.', $slug ), self::EXIT_USAGE );
 		}
 
 		$provider = puck_push_pull()->get_provider( $repo['provider'] );
 		if ( ! $provider ) {
-			WP_CLI::error( 'Provider driver not found.' );
+			$this->fail( 'Provider driver not found.', self::EXIT_USAGE );
 		}
 
 		$config          = $repo;
@@ -283,7 +344,7 @@ class Puck_CLI {
 
 		$result = $provider->test_connection( $config );
 		if ( empty( $result['success'] ) ) {
-			WP_CLI::error( 'Connection test failed: ' . $result['message'] );
+			$this->fail( 'Connection test failed: ' . $result['message'] );
 		}
 
 		WP_CLI::success( $result['message'] );
@@ -312,14 +373,14 @@ class Puck_CLI {
 		$repo     = $registry->get_by_slug( $slug );
 
 		if ( ! $repo ) {
-			WP_CLI::error( sprintf( 'Repository "%s" not found.', $slug ) );
+			$this->fail( sprintf( 'Repository "%s" not found.', $slug ), self::EXIT_USAGE );
 		}
 
 		$backup_dir = puck_push_pull()->backup_manager->get_backup_dir();
 		$files      = glob( trailingslashit( $backup_dir ) . $repo['slug'] . '-*.zip' );
 
 		if ( ! is_array( $files ) || empty( $files ) ) {
-			WP_CLI::error( 'No backup snapshot found for rollback.' );
+			$this->fail( 'No backup snapshot found for rollback.', self::EXIT_DIVERGENCE );
 		}
 
 		rsort( $files );
@@ -328,7 +389,7 @@ class Puck_CLI {
 
 		$res = puck_push_pull()->backup_manager->restore_snapshot( $latest_zip, $target_dir );
 		if ( is_wp_error( $res ) ) {
-			WP_CLI::error( $res->get_error_message() );
+			$this->fail_wp_error( '', $res );
 		}
 
 		WP_CLI::success( sprintf( 'Rolled back %s to snapshot %s!', $slug, basename( $latest_zip ) ) );
