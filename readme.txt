@@ -1,0 +1,80 @@
+=== Puck Push & Pull ===
+Contributors: aman-ali07
+Tags: git, deployment, github, gitlab, version control
+Requires at least: 6.0
+Tested up to: 6.0
+Requires PHP: 7.4
+Stable tag: 1.1.0
+License: GPLv2 or later
+License URI: https://www.gnu.org/licenses/gpl-2.0.html
+
+Makes a Git repository the source of truth for your WordPress themes and plugins, in both directions.
+
+== Description ==
+
+Puck Push & Pull connects a WordPress theme or plugin to a Git repository. Push commits local file changes with a SHA-256 manifest baseline; pull installs a pinned remote revision through WordPress's own upgrader, with a pre-deployment backup and automatic rollback if the deploy fails.
+
+**Two directions, one baseline.** Push scans your theme or plugin files, compares them against a stored SHA-256 manifest, and commits and pushes only what changed. Pull fetches a specific revision and installs it. Because both directions share the same manifest, the plugin can tell you exactly what drifted rather than guessing.
+
+**Deployments fail safe.** Before any install the plugin snapshots the live entity. If WordPress reports an upgrade failure, or if the deployed theme or plugin turns out to be unloadable afterwards, the snapshot is restored from a staged copy so the previous state comes back exactly. A deploy that produced nothing usable is not reported as a success.
+
+**Webhooks are verified and deduplicated.** Inbound webhook deliveries are signature-verified per provider (HMAC where the provider supports it, SNS message verification for AWS CodeCommit), and repeat deliveries of the same payload are recorded so a retried hook does not deploy twice.
+
+**Secrets are encrypted at rest.** Provider tokens are stored encrypted with AES-256-GCM, keyed from your WordPress salts. No credentials are written to files, and nothing is sent to any server other than the Git provider you configure.
+
+**Supported providers:** GitHub, GitLab, Bitbucket, Gitea / Forgejo, Codeberg, Azure DevOps Repos, AWS CodeCommit, and a generic Git CLI driver for anything else reachable over SSH or HTTPS.
+
+**Also included:** an audit log with correlation IDs, a WP-CLI suite (`wp puck status`, `wp puck diff`, `wp puck push`, `wp puck deploy`, `wp puck logs`, `wp puck rollback`), and scheduled update checks with automatic log pruning.
+
+= Requirements =
+
+* WordPress 6.0 or later
+* PHP 7.4 or later
+* The PHP `zip` extension (used for snapshots and package inspection)
+* The PHP `openssl` extension (used to encrypt stored tokens)
+* A Git provider account with a personal access token, or a server with the `git` binary on `PATH` for the generic driver
+
+== Installation ==
+
+1. Upload the plugin directory to `/wp-content/plugins/`, or install the ZIP through **Plugins &rarr; Add New &rarr; Upload Plugin**.
+2. Activate the plugin through the **Plugins** menu.
+3. Open **Puck Push & Pull &rarr; Repositories** and add a repository: pick the provider, enter the owner/repository, branch, and access token.
+4. Choose how the entity syncs. The same screen shows the detected drift against the stored manifest before you push or deploy.
+
+== Frequently Asked Questions ==
+
+= Where are the pre-deployment backups stored? =
+
+In the uploads directory, under a randomly named folder (`puck-backups-<token>`). The name is unpredictable by design, and the folder contains `.htaccess`, `web.config`, and `index.php` guards. On servers that ignore those files (nginx, IIS without URL rewrite, or Apache with `AllowOverride None`), the unguessable folder name is what protects the archives, so do not rename it. The retention count is configurable in settings.
+
+= A deploy fails with "could not initialise the filesystem API" =
+
+Automated deploys cannot display WordPress's FTP/SSH credential form, so the filesystem method has to be `direct`. Define `FS_METHOD` as `direct` in `wp-config.php` and make sure the web server user owns the theme and plugin directories. The error message reports which method WordPress detected.
+
+= I rotated my WordPress salts and my tokens stopped working =
+
+Stored tokens are encrypted with a key derived from the salts in `wp-config.php`. Rotating them makes previously stored tokens undecryptable. Re-enter the token for each repository after a rotation. Keep this in mind when migrating a site between hosts.
+
+= Does this plugin contact any external service? =
+
+Only the Git provider you configure. There is no telemetry, no license server, and no remote API owned by the plugin.
+
+= Can I use it with a self-hosted Git server? =
+
+Yes. Use the Gitea / Forgejo driver for those, or the generic Git CLI driver for any server reachable over SSH or HTTPS using the `git` binary.
+
+== Changelog ==
+
+= 1.1.0 =
+* Push and pull for themes and plugins across eight Git providers.
+* Pre-deployment snapshots with automatic rollback on upgrade failure or an unloadable result.
+* Webhook receivers with per-provider signature verification and delivery deduplication.
+* AES-256-GCM encryption for stored tokens, keyed from WordPress salts.
+* WP-CLI suite with meaningful exit codes, and a REST API guarded by `manage_options`.
+* Scheduled update checks and audit-log pruning.
+* Backup archives moved behind an unguessable directory name with Apache, IIS, and PHP guards.
+
+== Upgrade Notice ==
+
+= 1.1.0 =
+First public release. Backups now live in a randomly named uploads folder with server guard files; existing snapshot paths move automatically on the next backup.

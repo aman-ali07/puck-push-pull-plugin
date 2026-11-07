@@ -54,7 +54,7 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 - `composer lint` (`tools/lint.php`) reports all 48 PHP files outside `vendor/` as syntax-clean.
 - Plugin boot smoke test executed with WordPress-function stubs: **8 providers registered**, `PUCK_VERSION=1.1.0`, `PUCK_DB_VERSION=1.1.0`, `Puck_Archive_Sanitizer` loaded.
 - Archive sanitizer exercised with real ZIPs: valid archive → `true`; `../../evil.php` → `puck_zip_unsafe_entry`; missing file → `puck_zip_missing`; `..`, absolute, Windows-drive, and null-byte paths rejected; `a/./b` and normal paths accepted.
-- **Unit suite executed clean:** 100 cases, 0 failures / 309 assertions (PHP 8.3.6). Thirty-two cases have since been added for scheduled maintenance, backup-storage protection, CLI exit codes, post-deploy health checks, the activation schema, and translation loading, bringing the suite to 132 cases / 396 assertions, last run green. `composer cs` reports 0 errors / 0 warnings and `composer analyse` reports 0 errors. `composer` is not on `PATH` in that environment; the equivalent direct `vendor/bin/` invocations are documented in `AGENTS.md` §9.
+- **Unit suite executed clean:** 100 cases, 0 failures / 309 assertions (PHP 8.3.6). Thirty-two cases have since been added for scheduled maintenance, backup-storage protection, CLI exit codes, post-deploy health checks, the activation schema, and translation loading, bringing the suite to 133 cases / 401 assertions, last run green. `composer cs` reports 0 errors / 0 warnings and `composer analyse` reports 0 errors. `composer` is not on `PATH` in that environment; the equivalent direct `vendor/bin/` invocations are documented in `AGENTS.md` §9.
 
 ### Known gaps still open in this release
 

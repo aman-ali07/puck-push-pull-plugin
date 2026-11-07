@@ -109,7 +109,21 @@ class Puck_Silent_Upgrader {
 		require_once ABSPATH . 'wp-admin/includes/file.php';
 
 		if ( ! WP_Filesystem() ) {
-			return new WP_Error( 'puck_fs_init_failure', 'Could not initialize WP_Filesystem.' );
+			//
+			// This is a permanent configuration fault, not a transient one: when the
+			// filesystem method is not `direct`, WordPress has to ask for FTP/SSH
+			// credentials, and nothing on a REST or webhook request can render that
+			// form. The deploy would therefore fail identically on every retry, so
+			// the message names the actual fix instead of echoing the generic
+			// "could not initialise" text an operator cannot act on.
+			//
+			return new WP_Error(
+				'puck_fs_init_failure',
+				sprintf(
+					'WordPress could not initialise the filesystem API (detected method: %s), so no theme or plugin files can be written. Automated deploys cannot prompt for FTP/SSH credentials. Fix this by defining FS_METHOD as "direct" in wp-config.php and making the web server user the owner of the theme and plugin directories, then retry.',
+					function_exists( 'get_filesystem_method' ) ? get_filesystem_method() : 'unknown'
+				)
+			);
 		}
 
 		$repo = $this->registry->get_by_slug( $slug, $type );

@@ -265,6 +265,44 @@ final class SilentUpgraderTest extends TestCase {
 	 * cannot be loaded by WordPress. Without this check the site is left with a
 	 * broken theme and a report saying the deploy worked.
 	 */
+	/**
+	 * A failed filesystem init is permanent for automated deploys: WordPress
+	 * cannot render the credential form on a REST or webhook request, so every
+	 * retry fails identically. The message must therefore name the fix.
+	 */
+	public function test_filesystem_failure_names_the_configuration_fix(): void {
+		$registry = new class() extends \Puck_Repository_Registry {
+			public function get_by_slug( $slug, $type = null ) {
+				return array(
+					'id'              => 'theme-' . $slug,
+					'type'            => null === $type ? 'theme' : $type,
+					'slug'            => $slug,
+					'last_commit_sha' => 'abc123',
+				);
+			}
+		};
+
+		$backup = new class() extends \Puck_Backup_Manager {
+			public function create_snapshot( $slug, $type = 'theme' ) {
+				return 'snapshot.zip';
+			}
+		};
+
+		Functions\when( 'WP_Filesystem' )->justReturn( false );
+		$GLOBALS['puck_test_fs_method'] = 'ftpext';
+
+		$upgrader = new \Puck_Silent_Upgrader( $registry, $backup );
+		$result   = $upgrader->upgrade( 'demo-theme', 'theme' );
+
+		unset( $GLOBALS['puck_test_fs_method'] );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'puck_fs_init_failure', $result->get_error_code() );
+		$this->assertStringContainsString( 'FS_METHOD', $result->get_error_message(), 'Operators need the actual fix, not a generic message.' );
+		$this->assertStringContainsString( 'ftpext', $result->get_error_message(), 'The detected method belongs in the message.' );
+		$this->assertCount( 0, $this->wpdb->inserts, 'Nothing was attempted, so nothing should be logged as an attempt.' );
+	}
+
 	public function test_theme_without_style_css_is_rolled_back(): void {
 		$dir = sys_get_temp_dir() . '/puck-health-' . uniqid();
 		mkdir( $dir );

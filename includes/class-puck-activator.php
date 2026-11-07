@@ -41,7 +41,7 @@ class Puck_Activator {
 		// Register current DB version.
 		update_option( 'puck_db_version', PUCK_DB_VERSION );
 
-		// Seed initial tracked repository if theme harsh-trivedi exists.
+		// Seed the first tracked repository from the currently active theme.
 		self::seed_default_repositories();
 	}
 
