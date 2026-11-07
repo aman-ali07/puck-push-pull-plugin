@@ -2,7 +2,15 @@
 # Git Ignore Rules for Puck Push & Pull (WP GitSync Pro)
 # ==============================================================================
 
-# Internal Specifications & Documentation
+# AI / Agent Development Docs (kept local, not part of the project)
+AGENTS.md
+CLAUDE.md
+PRD.md
+Puck_Push_Pull_Complete_PRD.pdf
+TASKS.md
+KNOWN_ISSUES.md
+WORKFLOW.md
+docs/DECISIONS.md
 prd
 trd
 prd/
@@ -12,6 +20,16 @@ trd.md
 *prd*
 *trd*
 docs/internal/
+
+# AI Tooling & Local Development Artifacts
+.opencode/
+*.code-workspace
+.fleet/
+.history/
+.php-cs-fixer.cache
+.phpstan/
+coverage/
+*.sqlite
 
 # Operating System Files
 .DS_Store
