@@ -75,7 +75,7 @@ class Puck_Admin {
 		add_action( 'admin_head', array( $this, 'admin_menu_icon_css' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
 		add_action( 'wp_dashboard_setup', array( $this, 'register_dashboard_widget' ) );
-		add_filter( 'plugin_action_links_' . PUCK_PLUGIN_BASENAME, array( $this, 'action_links' ) );
+		add_filter( 'plugin_action_links_' . plugin_basename( PUCK_PLUGIN_FILE ), array( $this, 'action_links' ) );
 	}
 
 	/**

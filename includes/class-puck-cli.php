@@ -155,7 +155,7 @@ class Puck_CLI {
 	 * @param array $args       Positional arguments.
 	 * @param array $assoc_args Associative arguments (unused).
 	 */
-	public function diff( $args, $assoc_args ) {
+	public function diff( $args, $assoc_args ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- signature mandated by the WP-CLI command callback (args, assoc_args).
 		$slug     = $args[0];
 		$registry = puck_push_pull()->registry;
 		$repo     = $registry->get_by_slug( $slug );
@@ -264,7 +264,7 @@ class Puck_CLI {
 	 * @param array $args       Positional arguments.
 	 * @param array $assoc_args Associative arguments (unused).
 	 */
-	public function test( $args, $assoc_args ) {
+	public function test( $args, $assoc_args ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- signature mandated by the WP-CLI command callback (args, assoc_args).
 		$slug     = $args[0];
 		$registry = puck_push_pull()->registry;
 		$repo     = $registry->get_by_slug( $slug );
@@ -306,7 +306,7 @@ class Puck_CLI {
 	 * @param array $args       Positional arguments.
 	 * @param array $assoc_args Associative arguments (unused).
 	 */
-	public function rollback( $args, $assoc_args ) {
+	public function rollback( $args, $assoc_args ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- signature mandated by the WP-CLI command callback (args, assoc_args).
 		$slug     = $args[0];
 		$registry = puck_push_pull()->registry;
 		$repo     = $registry->get_by_slug( $slug );

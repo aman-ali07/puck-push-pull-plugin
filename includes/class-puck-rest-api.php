@@ -355,7 +355,7 @@ class Puck_Rest_API {
 	 * @param WP_REST_Request $request REST request (unused; route has no params).
 	 * @return WP_REST_Response
 	 */
-	public function api_purge_cache( WP_REST_Request $request ) {
+	public function api_purge_cache( WP_REST_Request $request ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- signature mandated by the REST callback contract; the route has no parameters.
 		$all = $this->registry->get_all();
 		foreach ( $all as $repo ) {
 			delete_transient( 'puck_update_' . $repo['id'] );

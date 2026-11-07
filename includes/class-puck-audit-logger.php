@@ -152,13 +152,13 @@ class Puck_Audit_Logger {
 		$where_clause = implode( ' ', $where );
 		$limit        = max( 1, min( 200, (int) $limit ) );
 
-		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $table comes from $wpdb->prefix; $where_clause is assembled only from literal predicates.
 		$query = $wpdb->prepare(
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $table comes from $wpdb->prefix; $where_clause is assembled only from literal predicates.
 			"SELECT * FROM {$table} WHERE {$where_clause} ORDER BY created_at DESC LIMIT %d",
 			array_merge( $params, array( $limit ) )
 		);
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- reads from the plugin's own table with a fully prepared statement.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- reads from the plugin's own table with a fully prepared statement.
 		$results = $wpdb->get_results( $query, ARRAY_A );
 		return is_array( $results ) ? $results : array();
 	}
@@ -174,7 +174,7 @@ class Puck_Audit_Logger {
 		$table = self::get_table_name();
 		$date  = gmdate( 'Y-m-d H:i:s', time() - ( $days * DAY_IN_SECONDS ) );
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- retention purge on the plugin's own table; prepared statement.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- retention purge on the plugin's own table; prepared statement.
 		return (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE created_at < %s", $date ) );
 	}
 }

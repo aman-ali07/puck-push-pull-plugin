@@ -48,7 +48,7 @@ class Puck_Activator {
 	/**
 	 * Applies schema changes to existing installations.
 	 *
-	 * dbDelta is idempotent: it adds columns present in the CREATE TABLE
+	 * The dbDelta helper is idempotent: it adds columns present in the CREATE TABLE
 	 * definition but missing from the live table, so it doubles as the
 	 * migration runner until a dedicated migration system exists.
 	 *

@@ -326,11 +326,11 @@ class Puck_Provider_GitHub extends Puck_Abstract_Provider {
 			}
 
 			// Create blob.
-			$blob_url = "{$base}/repos/{$owner}/{$repo}/git/blobs";
-			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- the GitHub Git Data Blobs API requires content in base64 encoding.
+			$blob_url      = "{$base}/repos/{$owner}/{$repo}/git/blobs";
 			$blob_response = $this->http_request(
 				$blob_url,
 				array(
+					// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- the GitHub Git Data Blobs API requires content in base64 encoding.
 					'content'  => base64_encode( $file['content'] ),
 					'encoding' => 'base64',
 				),

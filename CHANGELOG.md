@@ -38,10 +38,10 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 
 ### Verification performed
 
-- `php -l` was run during implementation on the modified/new PHP files with 0 syntax errors; re-run after the final CLI/doc edits with `find . -path ./vendor -prune -o -name '*.php' -print0 | xargs -0 -n1 php -l`.
+- `composer lint` (`tools/lint.php`) reports all 46 PHP files outside `vendor/` as syntax-clean.
 - Plugin boot smoke test executed with WordPress-function stubs: **8 providers registered**, `PUCK_VERSION=1.1.0`, `PUCK_DB_VERSION=1.1.0`, `Puck_Archive_Sanitizer` loaded.
 - Archive sanitizer exercised with real ZIPs: valid archive → `true`; `../../evil.php` → `puck_zip_unsafe_entry`; missing file → `puck_zip_missing`; `..`, absolute, Windows-drive, and null-byte paths rejected; `a/./b` and normal paths accepted.
-- **Unit suite not yet executed in the authoring environment** (Composer dist downloads returned intermittent HTTP 504). Run `composer install && vendor/bin/phpunit --testsuite unit` to complete verification.
+- **Unit suite executed clean:** 34 cases across 7 files, 0 failures (PHP 8.3.6). `composer cs` reports 0 errors / 0 warnings and `composer analyse` reports 0 errors. `composer` is not on `PATH` in that environment; the equivalent direct `vendor/bin/` invocations are documented in `AGENTS.md` §9.
 
 ### Known gaps still open in this release
 

@@ -77,6 +77,7 @@ class Puck_Secret_Vault {
 					// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- base64 is the wire encoding of the stored payload format, not obfuscation.
 					return 'GCM:' . base64_encode( $iv . $tag . $raw );
 				}
+			// phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedCatch -- GCM failure falls through to the authenticated CBC fallback below.
 			} catch ( Exception $e ) {
 				// GCM encryption failed (e.g. weak IV entropy) — fall through to the CBC fallback below, which is authenticated by HMAC.
 			}

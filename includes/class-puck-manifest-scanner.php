@@ -218,8 +218,8 @@ class Puck_Manifest_Scanner {
 		$manifest_hash = hash( 'sha256', $json_tree );
 		$now           = current_time( 'mysql', true );
 
-		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name is derived from $wpdb->prefix and cannot be a placeholder.
 		$query = $wpdb->prepare(
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name is derived from $wpdb->prefix and cannot be a placeholder.
 			"INSERT INTO {$table} (repo_id, commit_sha, manifest_hash, file_tree, updated_at)
 			 VALUES (%s, %s, %s, %s, %s)
 			 ON DUPLICATE KEY UPDATE commit_sha = VALUES(commit_sha), manifest_hash = VALUES(manifest_hash), file_tree = VALUES(file_tree), updated_at = VALUES(updated_at)",
@@ -230,7 +230,7 @@ class Puck_Manifest_Scanner {
 			$now
 		);
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- upsert into the plugin's own table; prepared statement, values fully escaped by $wpdb->prepare().
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- upsert into the plugin's own table; prepared statement, values fully escaped by $wpdb->prepare().
 		return false !== $wpdb->query( $query );
 	}
 
@@ -244,7 +244,7 @@ class Puck_Manifest_Scanner {
 		global $wpdb;
 		$table = $wpdb->prefix . 'puck_manifests';
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- reads the plugin's own manifest cache table; manifest freshness is enforced by the SHA check, not the cache.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- reads the plugin's own manifest cache table; manifest freshness is enforced by the SHA check, not the cache.
 		$row = $wpdb->get_row( $wpdb->prepare( "SELECT file_tree FROM {$table} WHERE repo_id = %s", $repo_id ), ARRAY_A );
 		if ( ! empty( $row['file_tree'] ) ) {
 			$data = json_decode( $row['file_tree'], true );

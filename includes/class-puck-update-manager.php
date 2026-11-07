@@ -330,7 +330,7 @@ class Puck_Update_Manager {
 
 			if ( ! is_wp_error( $commit ) && ! empty( $commit['sha'] ) ) {
 				if ( $commit['sha'] !== $installed_sha ) {
-					// Synthetic Micro-Timestamp SemVer Algorithm:
+					// Synthetic Micro-Timestamp SemVer algorithm.
 					$timestamp         = ! empty( $commit['timestamp'] ) ? $commit['timestamp'] : time();
 					$synthetic_version = $current_version . '.git.' . gmdate( 'Ymd.Hi', $timestamp );
 
@@ -451,7 +451,7 @@ class Puck_Update_Manager {
 	 * @param array       $hook_extra Hook metadata (unused; signature-mandated by the hook).
 	 * @return void
 	 */
-	public function on_upgrade_complete( $upgrader, array $hook_extra ) {
+	public function on_upgrade_complete( $upgrader, array $hook_extra ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- signature mandated by the upgrader_process_complete hook (2 args).
 		$all = $this->registry->get_all();
 		foreach ( $all as $repo ) {
 			delete_transient( 'puck_update_' . $repo['id'] );
