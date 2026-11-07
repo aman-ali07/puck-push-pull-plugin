@@ -108,6 +108,26 @@ class Puck_Activator {
 		) {$charset_collate};";
 
 		dbDelta( $sql_manifests );
+
+		// 3. Webhook Delivery Idempotency Table.
+		//
+		// The unique key is (repo_id, payload_hash) rather than the provider event
+		// ID: the hash is derived from the raw body and is always present, while a
+		// delivery ID is provider-optional (SNS sends none) and would leave the
+		// guarantee unenforced for those drivers.
+		$table_webhook_events = $wpdb->prefix . 'puck_webhook_events';
+		$sql_webhook_events   = "CREATE TABLE {$table_webhook_events} (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			repo_id varchar(64) NOT NULL,
+			provider_event_id varchar(191) NOT NULL DEFAULT '',
+			payload_hash char(64) NOT NULL,
+			received_at datetime NOT NULL,
+			PRIMARY KEY  (id),
+			UNIQUE KEY repo_payload (repo_id,payload_hash),
+			KEY received_at (received_at)
+		) {$charset_collate};";
+
+		dbDelta( $sql_webhook_events );
 	}
 
 	/**

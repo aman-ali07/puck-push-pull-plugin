@@ -90,7 +90,11 @@ abstract class Puck_Abstract_Provider implements Puck_Git_Provider_Interface {
 		}
 
 		$host = wp_parse_url( $url, PHP_URL_HOST );
-		if ( $host && preg_match( '/\.(local|test|localhost|localdomain)$/i', $host ) ) {
+
+		// Bare `localhost` has no dot, so the dotted-suffix pattern below could
+		// never match it; check it explicitly rather than leaving a dead branch
+		// inside the pattern.
+		if ( $host && ( 'localhost' === $host || preg_match( '/\.(local|test|localhost|localdomain)$/i', $host ) ) ) {
 			return false;
 		}
 

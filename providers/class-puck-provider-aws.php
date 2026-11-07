@@ -237,19 +237,163 @@ class Puck_Provider_AWS extends Puck_Abstract_Provider {
 	}
 
 	/**
-	 * Verifies incoming SNS/CodeCommit webhook notification.
+	 * Verifies an incoming SNS notification using Amazon's signature scheme.
+	 *
+	 * The `x-amz-sns-message-type` header only describes the envelope shape; it
+	 * proves nothing about origin, so it is a routing hint and never the proof.
+	 * SNS signs every message, and verification follows the AWS specification:
+	 *
+	 *  - the signing certificate is accepted only from an
+	 *    `sns.<region>.amazonaws.com` host over HTTPS, which is what prevents an
+	 *    attacker-supplied `SigningCertURL` from introducing their own key;
+	 *  - the canonical string is rebuilt from the signed fields in AWS's order,
+	 *    so a captured message cannot be replayed with altered contents;
+	 *  - the RSA signature is checked with SHA1 or SHA256 per `SignatureVersion`;
+	 *  - when the repository has a webhook secret configured it is read as the
+	 *    expected SNS topic ARN and must match.
 	 *
 	 * @param WP_REST_Request $request Incoming REST request.
-	 * @param string          $secret Webhook secret key (unused; SNS notification-type header gate).
+	 * @param string          $secret Expected SNS topic ARN, or '' to accept any topic.
 	 * @return bool
 	 */
 	public function verify_webhook_signature( WP_REST_Request $request, string $secret ) {
-		// AWS CodeCommit delivers webhooks via Amazon SNS notifications.
-		$type = $request->get_header( 'x-amz-sns-message-type' );
-		if ( ! empty( $type ) ) {
-			return true;
+		$type = (string) $request->get_header( 'x-amz-sns-message-type' );
+		if ( '' === $type ) {
+			return false;
 		}
-		return false;
+
+		$payload = json_decode( (string) $request->get_body(), true );
+		if ( ! is_array( $payload ) || ! isset( $payload['Type'] ) || $type !== $payload['Type'] ) {
+			return false;
+		}
+
+		$canonical = $this->build_sns_canonical_string( $payload );
+		if ( null === $canonical ) {
+			return false;
+		}
+
+		if ( '' !== $secret ) {
+			$topic = isset( $payload['TopicArn'] ) ? (string) $payload['TopicArn'] : '';
+			if ( '' === $topic || ! hash_equals( $secret, $topic ) ) {
+				return false;
+			}
+		}
+
+		$cert_url = isset( $payload['SigningCertURL'] ) ? (string) $payload['SigningCertURL'] : '';
+		if ( ! $this->is_sns_certificate_url( $cert_url ) ) {
+			return false;
+		}
+
+		$encoded = isset( $payload['Signature'] ) ? (string) $payload['Signature'] : '';
+
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- SNS transmits the signature base64-encoded; this decodes payload data, it does not obfuscate code.
+		$signature = '' === $encoded ? false : base64_decode( $encoded, true );
+		if ( ! is_string( $signature ) || '' === $signature ) {
+			return false;
+		}
+
+		$certificate = $this->get_sns_certificate( $cert_url );
+		if ( '' === $certificate ) {
+			return false;
+		}
+
+		$algorithm = ( isset( $payload['SignatureVersion'] ) && '2' === (string) $payload['SignatureVersion'] )
+			? OPENSSL_ALGO_SHA256
+			: OPENSSL_ALGO_SHA1;
+
+		return 1 === openssl_verify( $canonical, $signature, $certificate, $algorithm );
+	}
+
+	/**
+	 * Rebuilds the exact string SNS signs, in the field order AWS specifies.
+	 *
+	 * `Subject` is optional and only part of the string when it is present, so it
+	 * is inserted conditionally rather than always.
+	 *
+	 * @param array $payload Decoded SNS envelope.
+	 * @return string|null Canonical string, or null for an unsupported message type.
+	 */
+	private function build_sns_canonical_string( array $payload ) {
+		$type = isset( $payload['Type'] ) ? (string) $payload['Type'] : '';
+
+		if ( 'Notification' === $type ) {
+			$fields = array( 'Message', 'MessageId' );
+			if ( isset( $payload['Subject'] ) ) {
+				$fields[] = 'Subject';
+			}
+			$fields = array_merge( $fields, array( 'Timestamp', 'TopicArn', 'Type' ) );
+		} elseif ( 'SubscriptionConfirmation' === $type || 'UnsubscribeConfirmation' === $type ) {
+			$fields = array( 'Message', 'MessageId', 'SubscribeURL', 'Timestamp', 'Token', 'TopicArn', 'Type' );
+		} else {
+			return null;
+		}
+
+		$canonical = '';
+		foreach ( $fields as $field ) {
+			if ( ! isset( $payload[ $field ] ) || ! is_scalar( $payload[ $field ] ) ) {
+				return null;
+			}
+			$canonical .= $field . "\n" . $payload[ $field ] . "\n";
+		}
+
+		return $canonical;
+	}
+
+	/**
+	 * Rejects certificate URLs that are not HTTPS AWS SNS endpoints.
+	 *
+	 * Without this allow-list the signature check is circular: the request would
+	 * supply both the signature and the key meant to validate it.
+	 *
+	 * @param string $url Candidate `SigningCertURL`.
+	 * @return bool
+	 */
+	private function is_sns_certificate_url( string $url ) {
+		$parts = wp_parse_url( $url );
+		if ( ! is_array( $parts ) || empty( $parts['host'] ) || empty( $parts['path'] ) ) {
+			return false;
+		}
+
+		if ( ! isset( $parts['scheme'] ) || 'https' !== strtolower( (string) $parts['scheme'] ) ) {
+			return false;
+		}
+
+		if ( 1 !== preg_match( '/\.pem$/i', (string) $parts['path'] ) ) {
+			return false;
+		}
+
+		return 1 === preg_match( '/^sns\.[a-z0-9-]+\.amazonaws\.com(\.cn)?$/i', (string) $parts['host'] );
+	}
+
+	/**
+	 * Fetches and caches the SNS signing certificate.
+	 *
+	 * SNS reuses the same certificate per region for hours, so it is cached to
+	 * keep webhook handling off the critical path.
+	 *
+	 * @param string $url Allow-listed certificate URL.
+	 * @return string PEM certificate, or '' when it cannot be retrieved.
+	 */
+	private function get_sns_certificate( string $url ) {
+		$cache_key = 'puck_sns_cert_' . md5( $url );
+		$cached    = get_transient( $cache_key );
+		if ( is_string( $cached ) && '' !== $cached ) {
+			return $cached;
+		}
+
+		$response = $this->http_get( $url );
+		if ( is_wp_error( $response ) || empty( $response['raw'] ) ) {
+			return '';
+		}
+
+		$pem = (string) $response['raw'];
+		if ( false === strpos( $pem, '-----BEGIN CERTIFICATE-----' ) ) {
+			return '';
+		}
+
+		set_transient( $cache_key, $pem, DAY_IN_SECONDS );
+
+		return $pem;
 	}
 
 	/**

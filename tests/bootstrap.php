@@ -30,12 +30,6 @@ if ( ! function_exists( 'plugin_dir_path' ) ) {
 	}
 }
 
-if ( ! function_exists( 'plugin_dir_url' ) ) {
-	function plugin_dir_url( $file ) {
-		return 'https://example.test/wp-content/plugins/puck-push-pull/';
-	}
-}
-
 if ( ! function_exists( 'plugin_basename' ) ) {
 	function plugin_basename( $file ) {
 		return 'puck-push-pull/puck-push-pull.php';

@@ -199,18 +199,27 @@ class Puck_Provider_Generic_CLI extends Puck_Abstract_Provider {
 	 * @param string          $secret Webhook secret key (unused).
 	 * @return bool Always true for the CLI driver.
 	 */
-	public function verify_webhook_signature( WP_REST_Request $request, string $secret ) {
-		return true;
+	public function verify_webhook_signature( WP_REST_Request $request, string $secret ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter -- signature mandated by Puck_Git_Provider_Interface; this driver has no webhook scheme.
+		// This driver drives a local Git binary rather than an HTTP API, so there
+		// is no webhook signature scheme to verify against. Fail closed: an
+		// unverifiable request must never authorise a deployment.
+		return false;
 	}
 
 	/**
 	 * Normalizes webhook payload (not supported; CLI driver has no remote events).
 	 *
 	 * @param array $payload Raw JSON webhook payload.
-	 * @return array Empty array.
+	 * @return array Normalised empty envelope.
 	 */
-	public function parse_webhook_payload( array $payload ) {
-		return array();
+	public function parse_webhook_payload( array $payload ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter -- signature mandated by Puck_Git_Provider_Interface; this driver has no remote events.
+		return array(
+			'ref'         => '',
+			'branch'      => '',
+			'after_sha'   => '',
+			'pusher_name' => '',
+			'commits'     => array(),
+		);
 	}
 
 	/**

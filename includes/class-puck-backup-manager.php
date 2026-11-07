@@ -105,7 +105,12 @@ class Puck_Backup_Manager {
 	}
 
 	/**
-	 * Restores a snapshot zip into the destination directory.
+	 * Restores a snapshot zip so the destination matches the archive exactly.
+	 *
+	 * Extracting over a live directory cannot remove files the failed deployment
+	 * added, so the archive is unpacked into a staging tree first and then
+	 * promoted into place. The current tree is moved aside rather than deleted,
+	 * so a failed promotion can be rolled back instead of losing the entity.
 	 *
 	 * @param string $backup_zip Path to zip.
 	 * @param string $destination Target folder.
@@ -121,14 +126,92 @@ class Puck_Backup_Manager {
 			return new WP_Error( 'puck_zip_open_failed', 'Could not open backup archive for restoration.' );
 		}
 
-		if ( ! is_dir( $destination ) ) {
-			wp_mkdir_p( $destination );
+		$destination = untrailingslashit( $destination );
+		$staging     = $destination . '.puck-restore';
+		$previous    = $destination . '.puck-prev';
+
+		// Leftovers from an interrupted restore must never be reused: a stale
+		// staging tree would silently resurrect files from an older snapshot.
+		$this->delete_directory( $staging );
+		$this->delete_directory( $previous );
+
+		if ( ! wp_mkdir_p( $staging ) ) {
+			$zip->close();
+
+			return new WP_Error( 'puck_restore_staging_failed', 'Could not create a staging directory for restoration.' );
 		}
 
-		$success = $zip->extractTo( $destination );
+		$extracted = $zip->extractTo( $staging );
 		$zip->close();
 
-		return $success;
+		if ( ! $extracted ) {
+			$this->delete_directory( $staging );
+
+			return new WP_Error( 'puck_restore_extract_failed', 'Could not extract the backup archive.' );
+		}
+
+		$had_target = is_dir( $destination );
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- same-filesystem rename is the point; WP_Filesystem::move() adds no atomicity.
+		if ( $had_target && ! rename( $destination, $previous ) ) {
+			$this->delete_directory( $staging );
+
+			return new WP_Error( 'puck_restore_replace_failed', 'Could not move the current directory aside for restoration.' );
+		}
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- this is the promotion step itself.
+		if ( ! rename( $staging, $destination ) ) {
+			if ( $had_target ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- puts the original tree back after a failed promotion.
+				rename( $previous, $destination );
+			}
+
+			$this->delete_directory( $staging );
+
+			return new WP_Error( 'puck_restore_replace_failed', 'Could not promote the restored directory into place.' );
+		}
+
+		$this->delete_directory( $previous );
+
+		return true;
+	}
+
+	/**
+	 * Recursively deletes a directory tree.
+	 *
+	 * @param string $path Directory path.
+	 * @return bool True when the path no longer exists.
+	 */
+	private function delete_directory( $path ) {
+		if ( ! is_dir( $path ) ) {
+			return true;
+		}
+
+		$items = new RecursiveIteratorIterator(
+			new RecursiveDirectoryIterator( $path, RecursiveDirectoryIterator::SKIP_DOTS ),
+			RecursiveIteratorIterator::CHILD_FIRST
+		);
+
+		foreach ( $items as $item ) {
+			$item_path = $item->getPathname();
+
+			// Split rather than a ternary: a single statement mixing rmdir() and
+			// unlink() cannot be annotated for both sniffs reliably.
+			if ( $item->isDir() ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- removing a staging tree the plugin created; WP_Filesystem adds no capability handling for plugin-owned paths.
+				$removed = rmdir( $item_path );
+			} else {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- same as above; wp_delete_file() runs the same call plus hooks this cleanup does not need.
+				$removed = unlink( $item_path );
+			}
+
+			if ( ! $removed ) {
+				return false;
+			}
+		}
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- see above.
+		return rmdir( $path );
 	}
 
 	/**

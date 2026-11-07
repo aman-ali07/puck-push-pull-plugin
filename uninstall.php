@@ -23,3 +23,5 @@ $wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE '_transient_p
 $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}puck_logs" );
 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- uninstall-time table removal; there is no core API for dropping custom tables.
 $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}puck_manifests" );
+// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- uninstall-time table removal; there is no core API for dropping custom tables.
+$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}puck_webhook_events" );

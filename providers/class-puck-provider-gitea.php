@@ -230,6 +230,12 @@ class Puck_Provider_Gitea extends Puck_Abstract_Provider {
 	 * @return bool
 	 */
 	public function verify_webhook_signature( WP_REST_Request $request, string $secret ) {
+		// The controller always asks; with no secret configured there is nothing to
+		// compare against, so accept rather than locking the admin out.
+		if ( '' === $secret ) {
+			return true;
+		}
+
 		$signature = $request->get_header( 'x-gitea-signature' );
 		if ( empty( $signature ) ) {
 			$signature = $request->get_header( 'x-forgejo-signature' );
