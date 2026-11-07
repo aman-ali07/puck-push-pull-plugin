@@ -14,6 +14,11 @@
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Sanitizes file payloads and delegates commits to the configured provider.
+ *
+ * @package Puck_Push_Pull
+ */
 class Puck_Push_Manager {
 
 	/**
@@ -30,6 +35,12 @@ class Puck_Push_Manager {
 	 */
 	protected $scanner;
 
+	/**
+	 * Constructor.
+	 *
+	 * @param Puck_Repository_Registry $registry Repository registry.
+	 * @param Puck_Manifest_Scanner    $scanner  Manifest scanner.
+	 */
 	public function __construct( Puck_Repository_Registry $registry, Puck_Manifest_Scanner $scanner ) {
 		$this->registry = $registry;
 		$this->scanner  = $scanner;
@@ -113,11 +124,25 @@ class Puck_Push_Manager {
 			return new WP_Error( 'puck_no_changes', 'No local file changes detected to commit.' );
 		}
 
-		// 3. Assemble changes payload.
+		// 3. Refuse oversized files before any content is read into memory.
+		$to_send   = array_merge( $delta['modified'], $delta['added'] );
+		$oversized = $this->scanner->find_oversized_files( $current_tree, $to_send );
+
+		if ( ! empty( $oversized ) ) {
+			$error_message = sprintf(
+				'Cannot push files larger than 15 MB: %s. Remove them or commit them outside Puck Push & Pull.',
+				implode( ', ', $oversized )
+			);
+
+			Puck_Audit_Logger::log( $repo_id, Puck_Audit_Logger::ACTION_PUSH, Puck_Audit_Logger::STATUS_FAILED, $error_message );
+
+			return new WP_Error( 'puck_file_too_large', $error_message, array( 'files' => $oversized ) );
+		}
+
+		// 4. Assemble changes payload.
 		$files_payload = array();
 
 		// Add modified and added files.
-		$to_send = array_merge( $delta['modified'], $delta['added'] );
 		foreach ( $to_send as $rel_path ) {
 			$abs_path = trailingslashit( $dir ) . $rel_path;
 			if ( ! file_exists( $abs_path ) ) {
@@ -128,6 +153,7 @@ class Puck_Push_Manager {
 
 			$files_payload[] = array(
 				'path'    => $rel_path,
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- reads a local entity file; wp_remote_get() is for remote URLs only.
 				'content' => file_get_contents( $abs_path ),
 				'action'  => $action,
 			);
@@ -142,7 +168,7 @@ class Puck_Push_Manager {
 			);
 		}
 
-		// 4. Dispatch commit to provider.
+		// 5. Dispatch commit to provider.
 		$push_result = $provider->push_commit( $repo, $files_payload, $message, $branch );
 		if ( is_wp_error( $push_result ) ) {
 			Puck_Audit_Logger::log(
@@ -156,8 +182,17 @@ class Puck_Push_Manager {
 
 		$new_sha = isset( $push_result['new_commit_sha'] ) ? $push_result['new_commit_sha'] : 'pushed';
 
-		// 5. Update local state (.gitcommit, DB manifest, and registry status).
-		@file_put_contents( trailingslashit( $dir ) . '.gitcommit', $new_sha );
+		// 6. Update local state (.gitcommit, DB manifest, and registry status).
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- writes a plain stamp file next to the synced entity; WP_Filesystem adds no capability handling for plugin-owned paths.
+		$stamp_written = file_put_contents( trailingslashit( $dir ) . '.gitcommit', $new_sha );
+		if ( false === $stamp_written ) {
+			Puck_Audit_Logger::log(
+				$repo_id,
+				Puck_Audit_Logger::ACTION_PUSH,
+				Puck_Audit_Logger::STATUS_SKIPPED,
+				'Push succeeded but the local .gitcommit stamp could not be written; next scan may re-detect the same delta.'
+			);
+		}
 		$this->scanner->save_manifest( $repo_id, $new_sha, $current_tree );
 		$this->registry->update_status( $repo_id, 'in_sync', $new_sha, sprintf( 'Pushed %d changes', $delta['total_changes'] ) );
 
@@ -170,7 +205,10 @@ class Puck_Push_Manager {
 			Puck_Audit_Logger::STATUS_SUCCESS,
 			sprintf( 'Pushed %d changes to %s: "%s"', $delta['total_changes'], $branch, $message ),
 			$new_sha,
-			array( 'changes' => $delta['total_changes'], 'branch' => $branch )
+			array(
+				'changes' => $delta['total_changes'],
+				'branch'  => $branch,
+			)
 		);
 
 		return array(

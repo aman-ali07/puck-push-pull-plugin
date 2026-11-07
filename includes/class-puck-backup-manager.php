@@ -2,7 +2,8 @@
 /**
  * Backup Manager
  *
- * Creates pre-update zip snapshots of themes/plugins in wp-content/uploads/puck-backups/
+ * Creates pre-update zip snapshots of themes/plugins in wp-content/uploads/,
+ * under a randomly named subdirectory.
  * and registers a shutdown hook to automatically restore previous backups if a fatal
  * error occurs after an upgrade.
  *
@@ -11,6 +12,11 @@
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Creates and prunes pre-deployment backup snapshots.
+ *
+ * @package Puck_Push_Pull
+ */
 class Puck_Backup_Manager {
 
 	/**
@@ -25,17 +31,83 @@ class Puck_Backup_Manager {
 	 *
 	 * @return string
 	 */
+	/**
+	 * Option holding the per-installation directory token.
+	 */
+	const DIR_TOKEN_OPTION = 'puck_backup_dir_token';
+
+	/**
+	 * Returns the backup directory, creating and protecting it when needed.
+	 *
+	 * The directory name carries a random per-installation token. Server-level
+	 * guards are the primary defence but are only honoured by Apache with
+	 * `AllowOverride` enabled — nginx and IIS ignore `.htaccess` outright, so
+	 * a guessable path such as `uploads/puck-backups/` stays fetchable on those
+	 * hosts no matter what the file contains. An unguessable name is the part of
+	 * the protection that does not depend on the web server.
+	 *
+	 * @return string
+	 */
 	public function get_backup_dir() {
 		$upload = wp_upload_dir();
-		$dir    = trailingslashit( $upload['basedir'] ) . 'puck-backups';
+		$dir    = trailingslashit( $upload['basedir'] ) . 'puck-backups-' . $this->get_dir_token();
+
 		if ( ! is_dir( $dir ) ) {
 			wp_mkdir_p( $dir );
-
-			// Write protective .htaccess and index.php.
-			file_put_contents( $dir . '/.htaccess', "Deny from all\n" );
-			file_put_contents( $dir . '/index.php', "<?php // Silence\n" );
 		}
+
+		$this->write_guard_files( $dir );
+
 		return $dir;
+	}
+
+	/**
+	 * Returns the stored directory token, generating it once per installation.
+	 *
+	 * A malformed or missing value is regenerated rather than trusted, so a
+	 * corrupted option cannot collapse the path back to a guessable one.
+	 *
+	 * @return string 12 hex characters.
+	 */
+	private function get_dir_token() {
+		$token = get_option( self::DIR_TOKEN_OPTION );
+
+		if ( ! is_string( $token ) || ! preg_match( '/^[a-f0-9]{12}$/', $token ) ) {
+			$token = bin2hex( random_bytes( 6 ) );
+			update_option( self::DIR_TOKEN_OPTION, $token, false );
+		}
+
+		return $token;
+	}
+
+	/**
+	 * Ensures every server guard file exists.
+	 *
+	 * Written on each call rather than only at creation: a directory left by an
+	 * earlier version holds the Apache 2.2-only `Deny from all`, which a 2.4
+	 * server without `mod_access_compat` rejects. Existing files are never
+	 * overwritten, so operators can tighten the rules without them coming back.
+	 *
+	 * @param string $dir Backup directory.
+	 * @return void
+	 */
+	private function write_guard_files( $dir ) {
+		$guards = array(
+			'.htaccess'  => "# Deny direct access to backup archives.\n<IfModule mod_authz_core.c>\n\tRequire all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n\tOrder deny,allow\n\tDeny from all\n</IfModule>\n",
+			'web.config' => "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<configuration>\n\t<system.webServer>\n\t\t<authorization>\n\t\t\t<deny users=\"*\" />\n\t\t</authorization>\n\t</system.webServer>\n</configuration>\n",
+			'index.php'  => "<?php\n// Silence is golden.\n",
+		);
+
+		foreach ( $guards as $name => $contents ) {
+			$path = $dir . '/' . $name;
+
+			if ( file_exists( $path ) ) {
+				continue;
+			}
+
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- writing static guard files for the plugin's own directory; direct writes keep this dependency-free and fail identically to wp_mkdir_p().
+			file_put_contents( $path, $contents );
+		}
 	}
 
 	/**
@@ -65,7 +137,7 @@ class Puck_Backup_Manager {
 		}
 
 		$source_dir = untrailingslashit( wp_normalize_path( $source_dir ) );
-		$files = new RecursiveIteratorIterator(
+		$files      = new RecursiveIteratorIterator(
 			new RecursiveDirectoryIterator( $source_dir, RecursiveDirectoryIterator::SKIP_DOTS ),
 			RecursiveIteratorIterator::SELF_FIRST
 		);
@@ -98,7 +170,12 @@ class Puck_Backup_Manager {
 	}
 
 	/**
-	 * Restores a snapshot zip into the destination directory.
+	 * Restores a snapshot zip so the destination matches the archive exactly.
+	 *
+	 * Extracting over a live directory cannot remove files the failed deployment
+	 * added, so the archive is unpacked into a staging tree first and then
+	 * promoted into place. The current tree is moved aside rather than deleted,
+	 * so a failed promotion can be rolled back instead of losing the entity.
 	 *
 	 * @param string $backup_zip Path to zip.
 	 * @param string $destination Target folder.
@@ -114,14 +191,92 @@ class Puck_Backup_Manager {
 			return new WP_Error( 'puck_zip_open_failed', 'Could not open backup archive for restoration.' );
 		}
 
-		if ( ! is_dir( $destination ) ) {
-			wp_mkdir_p( $destination );
+		$destination = untrailingslashit( $destination );
+		$staging     = $destination . '.puck-restore';
+		$previous    = $destination . '.puck-prev';
+
+		// Leftovers from an interrupted restore must never be reused: a stale
+		// staging tree would silently resurrect files from an older snapshot.
+		$this->delete_directory( $staging );
+		$this->delete_directory( $previous );
+
+		if ( ! wp_mkdir_p( $staging ) ) {
+			$zip->close();
+
+			return new WP_Error( 'puck_restore_staging_failed', 'Could not create a staging directory for restoration.' );
 		}
 
-		$success = $zip->extractTo( $destination );
+		$extracted = $zip->extractTo( $staging );
 		$zip->close();
 
-		return $success;
+		if ( ! $extracted ) {
+			$this->delete_directory( $staging );
+
+			return new WP_Error( 'puck_restore_extract_failed', 'Could not extract the backup archive.' );
+		}
+
+		$had_target = is_dir( $destination );
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- same-filesystem rename is the point; WP_Filesystem::move() adds no atomicity.
+		if ( $had_target && ! rename( $destination, $previous ) ) {
+			$this->delete_directory( $staging );
+
+			return new WP_Error( 'puck_restore_replace_failed', 'Could not move the current directory aside for restoration.' );
+		}
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- this is the promotion step itself.
+		if ( ! rename( $staging, $destination ) ) {
+			if ( $had_target ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- puts the original tree back after a failed promotion.
+				rename( $previous, $destination );
+			}
+
+			$this->delete_directory( $staging );
+
+			return new WP_Error( 'puck_restore_replace_failed', 'Could not promote the restored directory into place.' );
+		}
+
+		$this->delete_directory( $previous );
+
+		return true;
+	}
+
+	/**
+	 * Recursively deletes a directory tree.
+	 *
+	 * @param string $path Directory path.
+	 * @return bool True when the path no longer exists.
+	 */
+	private function delete_directory( $path ) {
+		if ( ! is_dir( $path ) ) {
+			return true;
+		}
+
+		$items = new RecursiveIteratorIterator(
+			new RecursiveDirectoryIterator( $path, RecursiveDirectoryIterator::SKIP_DOTS ),
+			RecursiveIteratorIterator::CHILD_FIRST
+		);
+
+		foreach ( $items as $item ) {
+			$item_path = $item->getPathname();
+
+			// Split rather than a ternary: a single statement mixing rmdir() and
+			// unlink() cannot be annotated for both sniffs reliably.
+			if ( $item->isDir() ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- removing a staging tree the plugin created; WP_Filesystem adds no capability handling for plugin-owned paths.
+				$removed = rmdir( $item_path );
+			} else {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- same as above; wp_delete_file() runs the same call plus hooks this cleanup does not need.
+				$removed = unlink( $item_path );
+			}
+
+			if ( ! $removed ) {
+				return false;
+			}
+		}
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- see above.
+		return rmdir( $path );
 	}
 
 	/**
@@ -129,6 +284,7 @@ class Puck_Backup_Manager {
 	 *
 	 * @param string $slug Entity slug.
 	 * @param int    $keep Count to preserve.
+	 * @return void
 	 */
 	public function prune_backups( $slug, $keep = 3 ) {
 		$backup_dir = $this->get_backup_dir();
@@ -138,13 +294,15 @@ class Puck_Backup_Manager {
 			rsort( $files );
 			$to_delete = array_slice( $files, $keep );
 			foreach ( $to_delete as $old_file ) {
-				@unlink( $old_file );
+				wp_delete_file( $old_file );
 			}
 		}
 	}
 
 	/**
 	 * Fatal error shutdown hook detecting post-upgrade crashes.
+	 *
+	 * @return void
 	 */
 	public static function shutdown_rollback_guard() {
 		if ( empty( self::$active_upgrade ) ) {
@@ -154,7 +312,7 @@ class Puck_Backup_Manager {
 		$error = error_get_last();
 		if ( ! empty( $error ) && in_array( $error['type'], array( E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR ), true ) ) {
 			// Check if error originated from the upgraded theme or plugin directory.
-			$upgrade   = self::$active_upgrade;
+			$upgrade    = self::$active_upgrade;
 			$error_file = wp_normalize_path( $error['file'] );
 
 			if ( false !== strpos( $error_file, $upgrade['slug'] ) ) {

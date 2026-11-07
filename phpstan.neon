@@ -1,0 +1,31 @@
+# PHPStan configuration for Puck Push & Pull.
+#
+# The plugin is WordPress-native: the szepeviktor/phpstan-wordpress extension
+# supplies WordPress core symbols and dynamic return types. Level 5 is the
+# agreed baseline; raise it only after the current findings are resolved.
+
+includes:
+    - vendor/szepeviktor/phpstan-wordpress/extension.neon
+
+parameters:
+    level: 5
+    phpVersion: 70400
+    treatPhpDocTypesAsCertain: false
+    # wp-cli-stubs supplies WP_CLI class/function symbols (WP-CLI is not loaded
+    # during static analysis). puck-push-pull.php is scanned for symbols it
+    # defines (such as the puck_push_pull() container accessor) - but scanFiles
+    # indexes classes and functions only, NOT constants created by define().
+    # The PUCK_* constants are therefore invisible here; reference them through
+    # runtime calls (e.g. plugin_basename( PUCK_PLUGIN_FILE )) rather than
+    # expecting the scanner to register them.
+    scanFiles:
+        - vendor/php-stubs/wp-cli-stubs/wp-cli-stubs.php
+        - vendor/php-stubs/wp-cli-stubs/wp-cli-commands-stubs.php
+        - vendor/php-stubs/wp-cli-stubs/wp-cli-i18n-stubs.php
+        - vendor/php-stubs/wp-cli-stubs/wp-cli-tools-stubs.php
+        - puck-push-pull.php
+    paths:
+        - includes
+        - providers
+        - puck-push-pull.php
+        - uninstall.php

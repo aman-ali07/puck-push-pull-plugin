@@ -9,10 +9,17 @@
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Fired during plugin deactivation; clears scheduled tasks and caches.
+ *
+ * @package Puck_Push_Pull
+ */
 class Puck_Deactivator {
 
 	/**
 	 * Deactivation cleanup logic.
+	 *
+	 * @return void
 	 */
 	public static function deactivate() {
 		// Flush update transients so core update states return to default.
@@ -21,5 +28,6 @@ class Puck_Deactivator {
 
 		// Clear any scheduled sync events.
 		wp_clear_scheduled_hook( 'puck_cron_check_updates' );
+		wp_clear_scheduled_hook( 'puck_cron_prune_logs' );
 	}
 }

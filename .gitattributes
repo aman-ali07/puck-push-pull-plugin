@@ -1,0 +1,22 @@
+# Normalize line endings in the repository. PHP, JS, CSS, and docs stay LF
+# on every platform so Windows contributors do not create whitespace-only diffs.
+* text=auto eol=lf
+
+*.php text eol=lf
+*.css text eol=lf
+*.js text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.neon text eol=lf
+*.svg text eol=lf
+*.xml text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.sh text eol=lf
+
+*.gif binary
+*.ico binary
+*.jpeg binary
+*.jpg binary
+*.png binary
+*.zip binary

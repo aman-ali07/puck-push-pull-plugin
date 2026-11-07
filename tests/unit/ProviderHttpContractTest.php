@@ -1,0 +1,189 @@
+<?php
+/**
+ * Provider HTTP contract tests.
+ *
+ * Covers the transport layer every HTTP driver shares: request construction,
+ * response normalisation, error mapping, auth injection, and SSL policy. The
+ * `wp_remote_*` transport is mocked, so this proves what Puck sends and how it
+ * interprets replies — not that a live provider accepts them.
+ *
+ * `Puck_Provider_Generic_CLI` is excluded by design: it shells out to the local
+ * `git` binary instead of speaking HTTP.
+ *
+ * @package Puck_Push_Pull
+ */
+
+declare( strict_types=1 );
+
+namespace Puck\Tests\Unit;
+
+use Brain\Monkey\Functions;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Puck\Tests\TestCase;
+
+/**
+ * Pins the shared HTTP behaviour of the provider drivers.
+ */
+final class ProviderHttpContractTest extends TestCase {
+
+	/**
+	 * Drivers that talk to a remote HTTP API.
+	 *
+	 * @return array<string, array{0: class-string, 1: string}>
+	 */
+	public static function http_drivers(): array {
+		return array(
+			'github'    => array( \Puck_Provider_GitHub::class, 'github' ),
+			'gitlab'    => array( \Puck_Provider_GitLab::class, 'gitlab' ),
+			'bitbucket' => array( \Puck_Provider_Bitbucket::class, 'bitbucket' ),
+			'gitea'     => array( \Puck_Provider_Gitea::class, 'gitea' ),
+			'codeberg'  => array( \Puck_Provider_Codeberg::class, 'codeberg' ),
+			'azure'     => array( \Puck_Provider_Azure::class, 'azure' ),
+			'aws'       => array( \Puck_Provider_AWS::class, 'aws' ),
+		);
+	}
+
+	/**
+	 * Builds a repository config with every key any driver might read.
+	 *
+	 * @param string $provider Provider ID.
+	 * @return array<string, mixed>
+	 */
+	private function config( string $provider ): array {
+		return array(
+			'id'              => 'plugin-demo',
+			'type'            => 'plugin',
+			'slug'            => 'demo',
+			'provider'        => $provider,
+			'owner'           => 'acme',
+			'repo_name'       => 'demo-repo',
+			'repo_url'        => 'https://example.test/acme/demo-repo.git',
+			'branch'          => 'main',
+			'token'           => 'test-token-value',
+			'encrypted_token' => '',
+			'project'         => 'demo-project',
+			'path'            => '',
+			'region'          => 'us-east-1',
+		);
+	}
+
+	/**
+	 * Stubs the WordPress HTTP transport and its helpers.
+	 *
+	 * @param int                  $code    Response status code.
+	 * @param string               $body    Raw response body.
+	 * @param array<string, mixed> $headers Response headers.
+	 * @return void
+	 */
+	private function stub_transport( int $code, string $body, array $headers = array() ): void {
+		$response = array(
+			'response' => array( 'code' => $code ),
+			'body'     => $body,
+			'headers'  => $headers,
+		);
+
+		Functions\when( 'wp_remote_get' )->justReturn( $response );
+		Functions\when( 'wp_remote_request' )->justReturn( $response );
+		Functions\when( 'wp_remote_retrieve_response_code' )->justReturn( $code );
+		Functions\when( 'wp_remote_retrieve_body' )->justReturn( $body );
+		Functions\when( 'wp_remote_retrieve_headers' )->justReturn( $headers );
+		Functions\when( 'home_url' )->justReturn( 'https://example.test' );
+		Functions\when( 'wp_json_encode' )->alias(
+			static function ( $data, $flags = 0 ) {
+				return json_encode( $data, $flags );
+			}
+		);
+		Functions\when( 'set_transient' )->justReturn( true );
+	}
+
+	/**
+	 * A rejected request must surface as `success => false` carrying the
+	 * provider's own message — never as an exception or a silent pass.
+	 *
+	 * @param class-string $class    Driver class.
+	 * @param string       $provider Provider ID.
+	 */
+	#[DataProvider( 'http_drivers' )]
+	public function test_unauthorised_response_fails_connection( string $class, string $provider ): void {
+		$this->stub_transport( 401, '{"message":"Bad credentials"}' );
+
+		$result = ( new $class() )->test_connection( $this->config( $provider ) );
+
+		$this->assertIsArray( $result );
+		$this->assertArrayHasKey( 'success', $result );
+		$this->assertArrayHasKey( 'message', $result );
+		$this->assertFalse( $result['success'], 'An HTTP 401 must never report a successful connection.' );
+		$this->assertSame( 'Bad credentials', $result['message'], 'The provider error message must reach the caller.' );
+	}
+
+	/**
+	 * A 2xx response is treated as success.
+	 */
+	public function test_success_response_reports_connected(): void {
+		$this->stub_transport( 200, '{"default_branch":"main","private":true,"description":"Demo"}' );
+
+		$result = ( new \Puck_Provider_GitHub() )->test_connection( $this->config( 'github' ) );
+
+		$this->assertTrue( $result['success'] );
+		$this->assertSame( 'main', $result['repo_info']['default_branch'] );
+		$this->assertTrue( $result['repo_info']['private'] );
+	}
+
+	/**
+	 * A 2xx with a non-JSON body must degrade to `array( 'raw' => body )`
+	 * instead of erroring, so a proxy or HTML error page cannot crash a sync.
+	 */
+	public function test_non_json_success_body_degrades_to_raw(): void {
+		$this->stub_transport( 200, '<html>gateway</html>' );
+
+		$result = ( new \Puck_Provider_GitHub() )->test_connection( $this->config( 'github' ) );
+
+		$this->assertTrue( $result['success'] );
+		$this->assertSame( 'main', $result['repo_info']['default_branch'], 'Missing keys must fall back to defaults.' );
+	}
+
+	/**
+	 * Auth headers must be injected for API calls and withheld from the
+	 * `codeload.github.com` CDN, which rejects a forwarded Authorization header.
+	 */
+	public function test_github_filter_http_args_injects_token_only_for_api_calls(): void {
+		$driver = new \Puck_Provider_GitHub();
+		$config = $this->config( 'github' );
+
+		$api = $driver->filter_http_args( array( 'headers' => array() ), 'https://api.github.com/repos/acme/demo-repo', $config );
+		$this->assertSame( 'Bearer test-token-value', $api['headers']['Authorization'] );
+
+		$cdn = $driver->filter_http_args( array( 'headers' => array() ), 'https://codeload.github.com/acme/demo-repo/zip/main', $config );
+		$this->assertArrayNotHasKey( 'Authorization', $cdn['headers'], 'The CDN must not receive the API token.' );
+	}
+
+	/**
+	 * SSL verification is enforced by default but skipped for local hosts; the
+	 * method is protected, so it is exercised through reflection.
+	 *
+	 * @return array<string, array{0: string, 1: bool}>
+	 */
+	public static function ssl_cases(): array {
+		return array(
+			'public API stays verified' => array( 'https://api.github.com/repos/acme/demo', true ),
+			'.local dev host bypassed'  => array( 'https://printer.local/api', false ),
+			'.test dev host bypassed'   => array( 'https://staging.test/api', false ),
+			'localhost bypassed'        => array( 'https://localhost:8443/api', false ),
+		);
+	}
+
+	/**
+	 * @param string $url      Target URL.
+	 * @param bool   $expected Expected verification flag.
+	 */
+	#[DataProvider( 'ssl_cases' )]
+	public function test_ssl_verification_policy( string $url, bool $expected ): void {
+		$this->stub_transport( 200, '{}' );
+
+		$driver = new \Puck_Provider_GitHub();
+		$method = new \ReflectionMethod( \Puck_Provider_GitHub::class, 'should_verify_ssl' );
+		$method->setAccessible( true );
+
+		$this->assertSame( $expected, $method->invoke( $driver, $url ) );
+	}
+}

@@ -13,18 +13,36 @@
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * GitLab.com and self-hosted CE/EE driver.
+ *
+ * @package Puck_Push_Pull
+ */
 class Puck_Provider_GitLab extends Puck_Abstract_Provider {
 
+	/**
+	 * Unique provider identifier.
+	 *
+	 * @return string
+	 */
 	public function get_id() {
 		return 'gitlab';
 	}
 
+	/**
+	 * Human-readable provider name.
+	 *
+	 * @return string
+	 */
 	public function get_name() {
 		return 'GitLab';
 	}
 
 	/**
 	 * Resolves API base URL.
+	 *
+	 * @param array $config Repository config.
+	 * @return string
 	 */
 	protected function get_api_base( array $config ) {
 		if ( ! empty( $config['metadata']['enterprise_url'] ) ) {
@@ -35,6 +53,9 @@ class Puck_Provider_GitLab extends Puck_Abstract_Provider {
 
 	/**
 	 * Formats project identifier (URL encoded path or numeric ID).
+	 *
+	 * @param array $config Repository config.
+	 * @return string
 	 */
 	protected function get_project_id( array $config ) {
 		if ( ! empty( $config['metadata']['project_id'] ) ) {
@@ -45,6 +66,9 @@ class Puck_Provider_GitLab extends Puck_Abstract_Provider {
 
 	/**
 	 * Generates auth headers.
+	 *
+	 * @param array $config Repository config.
+	 * @return array
 	 */
 	protected function get_auth_headers( array $config ) {
 		$token = isset( $config['token'] ) ? $config['token'] : '';
@@ -65,6 +89,9 @@ class Puck_Provider_GitLab extends Puck_Abstract_Provider {
 
 	/**
 	 * Tests connection to project.
+	 *
+	 * @param array $config Repository config.
+	 * @return array Array with 'success', 'message', and optional 'repo_info'.
 	 */
 	public function test_connection( array $config ) {
 		$base       = $this->get_api_base( $config );
@@ -92,6 +119,10 @@ class Puck_Provider_GitLab extends Puck_Abstract_Provider {
 
 	/**
 	 * Fetches latest commit on branch.
+	 *
+	 * @param array  $config Repository config.
+	 * @param string $branch Branch name.
+	 * @return array|WP_Error Array with 'sha', 'message', 'author', 'timestamp' or WP_Error.
 	 */
 	public function get_branch_commit( array $config, string $branch = 'main' ) {
 		$base       = $this->get_api_base( $config );
@@ -115,6 +146,9 @@ class Puck_Provider_GitLab extends Puck_Abstract_Provider {
 
 	/**
 	 * Fetches latest release.
+	 *
+	 * @param array $config Repository config.
+	 * @return array|WP_Error Array with 'tag_name', 'name', 'zipball_url', 'body' or WP_Error.
 	 */
 	public function get_latest_release( array $config ) {
 		$base       = $this->get_api_base( $config );
@@ -142,6 +176,11 @@ class Puck_Provider_GitLab extends Puck_Abstract_Provider {
 
 	/**
 	 * Retrieves raw file content.
+	 *
+	 * @param array  $config Repository config.
+	 * @param string $file_path Path relative to repo root.
+	 * @param string $branch Target branch.
+	 * @return string|WP_Error
 	 */
 	public function get_file_content( array $config, string $file_path, string $branch = 'main' ) {
 		$base       = $this->get_api_base( $config );
@@ -159,6 +198,10 @@ class Puck_Provider_GitLab extends Puck_Abstract_Provider {
 
 	/**
 	 * Returns archive download URL.
+	 *
+	 * @param array  $config Repository config.
+	 * @param string $ref Branch name or release tag.
+	 * @return array|WP_Error Array with 'url' and 'headers'.
 	 */
 	public function get_archive_package( array $config, string $ref = 'main' ) {
 		$base       = $this->get_api_base( $config );
@@ -173,6 +216,11 @@ class Puck_Provider_GitLab extends Puck_Abstract_Provider {
 
 	/**
 	 * Filters HTTP args for archive downloads.
+	 *
+	 * @param array  $args Request arguments.
+	 * @param string $url Target download URL.
+	 * @param array  $config Repository config.
+	 * @return array Filtered args.
 	 */
 	public function filter_http_args( array $args, string $url, array $config ) {
 		$api_prefix = $this->get_api_base( $config );
@@ -193,8 +241,18 @@ class Puck_Provider_GitLab extends Puck_Abstract_Provider {
 
 	/**
 	 * Verifies incoming GitLab webhook secret.
+	 *
+	 * @param WP_REST_Request $request Incoming REST request.
+	 * @param string          $secret Webhook secret key.
+	 * @return bool
 	 */
 	public function verify_webhook_signature( WP_REST_Request $request, string $secret ) {
+		// The controller always asks; with no secret configured there is nothing to
+		// compare against, so accept rather than locking the admin out.
+		if ( '' === $secret ) {
+			return true;
+		}
+
 		$token_header = $request->get_header( 'x-gitlab-token' );
 		if ( empty( $token_header ) ) {
 			return false;
@@ -205,6 +263,9 @@ class Puck_Provider_GitLab extends Puck_Abstract_Provider {
 
 	/**
 	 * Normalizes GitLab webhook payload.
+	 *
+	 * @param array $payload Raw JSON webhook payload.
+	 * @return array Array with 'ref', 'branch', 'after_sha', 'pusher_name', 'commits'.
 	 */
 	public function parse_webhook_payload( array $payload ) {
 		$ref    = isset( $payload['ref'] ) ? $payload['ref'] : '';
@@ -221,6 +282,12 @@ class Puck_Provider_GitLab extends Puck_Abstract_Provider {
 
 	/**
 	 * Commits files using GitLab's native multi-action Commits API.
+	 *
+	 * @param array  $config Repository config.
+	 * @param array  $files Array of changes: ['path' => string, 'content' => string, 'action' => 'update'|'create'|'delete'].
+	 * @param string $message Commit message.
+	 * @param string $branch Target branch.
+	 * @return array|WP_Error Array with 'new_commit_sha' or WP_Error.
 	 */
 	public function push_commit( array $config, array $files, string $message, string $branch = 'main' ) {
 		$base       = $this->get_api_base( $config );

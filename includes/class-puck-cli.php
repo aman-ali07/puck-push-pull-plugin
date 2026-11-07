@@ -10,6 +10,11 @@
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Registers the wp puck WP-CLI command suite (status, diff, test, logs).
+ *
+ * @package Puck_Push_Pull
+ */
 class Puck_CLI {
 
 	/**
@@ -37,6 +42,9 @@ class Puck_CLI {
 	 *     wp puck status harsh-trivedi --format=json
 	 *
 	 * @when after_wp_load
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Associative arguments.
 	 */
 	public function status( $args, $assoc_args ) {
 		$registry = puck_push_pull()->registry;
@@ -61,15 +69,15 @@ class Puck_CLI {
 			$status = ( $update && ! empty( $update['has_update'] ) ) ? 'Update Available' : 'In Sync';
 
 			$rows[] = array(
-				'ID'        => $repo['id'],
-				'Type'      => ucfirst( $repo['type'] ),
-				'Slug'      => $repo['slug'],
-				'Provider'  => ucfirst( $repo['provider'] ),
-				'Branch'    => $repo['branch'],
-				'Version'   => puck_push_pull()->update_manager->detect_installed_version( $repo ),
-				'Commit'    => substr( puck_push_pull()->update_manager->detect_installed_commit( $repo ), 0, 8 ),
-				'Status'    => $status,
-				'AutoDeploy'=> ! empty( $repo['auto_deploy'] ) ? 'Yes' : 'No',
+				'ID'         => $repo['id'],
+				'Type'       => ucfirst( $repo['type'] ),
+				'Slug'       => $repo['slug'],
+				'Provider'   => ucfirst( $repo['provider'] ),
+				'Branch'     => $repo['branch'],
+				'Version'    => puck_push_pull()->update_manager->detect_installed_version( $repo ),
+				'Commit'     => substr( puck_push_pull()->update_manager->detect_installed_commit( $repo ), 0, 8 ),
+				'Status'     => $status,
+				'AutoDeploy' => ! empty( $repo['auto_deploy'] ) ? 'Yes' : 'No',
 			);
 		}
 
@@ -99,6 +107,9 @@ class Puck_CLI {
 	 *     wp puck pull my-plugin --type=plugin
 	 *
 	 * @when after_wp_load
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Associative arguments.
 	 */
 	public function pull( $args, $assoc_args ) {
 		$slug = $args[0];
@@ -140,8 +151,11 @@ class Puck_CLI {
 	 *     wp puck diff harsh-trivedi
 	 *
 	 * @when after_wp_load
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Associative arguments (unused).
 	 */
-	public function diff( $args, $assoc_args ) {
+	public function diff( $args, $assoc_args ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- signature mandated by the WP-CLI command callback (args, assoc_args).
 		$slug     = $args[0];
 		$registry = puck_push_pull()->registry;
 		$repo     = $registry->get_by_slug( $slug );
@@ -206,6 +220,9 @@ class Puck_CLI {
 	 *     wp puck push harsh-trivedi --message="Hotfix" --force
 	 *
 	 * @when after_wp_load
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Associative arguments.
 	 */
 	public function push( $args, $assoc_args ) {
 		$slug    = $args[0];
@@ -243,8 +260,11 @@ class Puck_CLI {
 	 *     wp puck test harsh-trivedi
 	 *
 	 * @when after_wp_load
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Associative arguments (unused).
 	 */
-	public function test( $args, $assoc_args ) {
+	public function test( $args, $assoc_args ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- signature mandated by the WP-CLI command callback (args, assoc_args).
 		$slug     = $args[0];
 		$registry = puck_push_pull()->registry;
 		$repo     = $registry->get_by_slug( $slug );
@@ -282,8 +302,11 @@ class Puck_CLI {
 	 *     wp puck rollback harsh-trivedi
 	 *
 	 * @when after_wp_load
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Associative arguments (unused).
 	 */
-	public function rollback( $args, $assoc_args ) {
+	public function rollback( $args, $assoc_args ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- signature mandated by the WP-CLI command callback (args, assoc_args).
 		$slug     = $args[0];
 		$registry = puck_push_pull()->registry;
 		$repo     = $registry->get_by_slug( $slug );
@@ -295,7 +318,7 @@ class Puck_CLI {
 		$backup_dir = puck_push_pull()->backup_manager->get_backup_dir();
 		$files      = glob( trailingslashit( $backup_dir ) . $repo['slug'] . '-*.zip' );
 
-		if ( empty( $files ) ) {
+		if ( ! is_array( $files ) || empty( $files ) ) {
 			WP_CLI::error( 'No backup snapshot found for rollback.' );
 		}
 
@@ -333,6 +356,9 @@ class Puck_CLI {
 	 *     wp puck logs --limit=10
 	 *
 	 * @when after_wp_load
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Associative arguments.
 	 */
 	public function logs( $args, $assoc_args ) {
 		$limit = isset( $assoc_args['limit'] ) ? (int) $assoc_args['limit'] : 20;
@@ -346,16 +372,17 @@ class Puck_CLI {
 		$rows = array();
 		foreach ( $logs as $l ) {
 			$rows[] = array(
-				'Date'    => $l['created_at'],
-				'Repo'    => $l['repo_id'],
-				'Action'  => strtoupper( $l['action'] ),
-				'Status'  => ucfirst( $l['status'] ),
-				'Commit'  => substr( $l['commit_sha'], 0, 8 ),
-				'Message' => $l['message'],
+				'Date'      => $l['created_at'],
+				'Repo'      => $l['repo_id'],
+				'Action'    => strtoupper( $l['action'] ),
+				'Status'    => ucfirst( $l['status'] ),
+				'Operation' => isset( $l['correlation_id'] ) ? substr( $l['correlation_id'], 0, 8 ) : '',
+				'Commit'    => substr( $l['commit_sha'], 0, 8 ),
+				'Message'   => $l['message'],
 			);
 		}
 
-		WP_CLI\Utils\format_items( $assoc_args['format'], $rows, array( 'Date', 'Repo', 'Action', 'Status', 'Commit', 'Message' ) );
+		WP_CLI\Utils\format_items( $assoc_args['format'], $rows, array( 'Date', 'Repo', 'Action', 'Status', 'Operation', 'Commit', 'Message' ) );
 	}
 }
 

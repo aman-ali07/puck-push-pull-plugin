@@ -11,6 +11,11 @@
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Webhook intake: verifies provider signatures and dispatches auto-deploys.
+ *
+ * @package Puck_Push_Pull
+ */
 class Puck_Webhook_Controller {
 
 	/**
@@ -27,6 +32,12 @@ class Puck_Webhook_Controller {
 	 */
 	protected $upgrader;
 
+	/**
+	 * Constructor.
+	 *
+	 * @param Puck_Repository_Registry $registry Repository registry.
+	 * @param Puck_Silent_Upgrader     $upgrader Silent upgrader.
+	 */
 	public function __construct( Puck_Repository_Registry $registry, Puck_Silent_Upgrader $upgrader ) {
 		$this->registry = $registry;
 		$this->upgrader = $upgrader;
@@ -34,6 +45,8 @@ class Puck_Webhook_Controller {
 
 	/**
 	 * Registers REST routes.
+	 *
+	 * @return void
 	 */
 	public function register_routes() {
 		register_rest_route(
@@ -50,7 +63,7 @@ class Puck_Webhook_Controller {
 	/**
 	 * Webhook dispatch callback.
 	 *
-	 * @param WP_REST_Request $request
+	 * @param WP_REST_Request $request Incoming webhook request.
 	 * @return WP_REST_Response
 	 */
 	public function handle_incoming_webhook( WP_REST_Request $request ) {
@@ -72,9 +85,12 @@ class Puck_Webhook_Controller {
 			);
 		}
 
-		// 1. Cryptographic signature check.
+		// 1. Cryptographic signature check. The provider owns this decision: a
+		// driver keyed to a shared secret accepts when none is configured, while a
+		// self-verifying driver (AWS SNS signatures) always validates. Gating the
+		// call itself on "a secret exists" failed open for every such driver.
 		$secret = ! empty( $repo['webhook_secret'] ) ? $repo['webhook_secret'] : '';
-		if ( ! empty( $secret ) && ! $provider->verify_webhook_signature( $request, $secret ) ) {
+		if ( ! $provider->verify_webhook_signature( $request, $secret ) ) {
 			Puck_Audit_Logger::log(
 				$repo_id,
 				Puck_Audit_Logger::ACTION_WEBHOOK,
@@ -88,13 +104,41 @@ class Puck_Webhook_Controller {
 			);
 		}
 
-		// 2. Parse payload and check branch.
+		// 2. Idempotency. Providers retry deliveries, and an SNS notification can
+		// arrive more than once; without this a retry would deploy again. The body
+		// hash is the replay key because a retry resends a byte-identical payload.
+		$payload_hash = hash( 'sha256', (string) $request->get_body() );
+
+		if ( ! Puck_Webhook_Event_Store::record( $repo_id, $payload_hash, $this->extract_event_id( $request ) ) ) {
+			Puck_Audit_Logger::log(
+				$repo_id,
+				Puck_Audit_Logger::ACTION_WEBHOOK,
+				Puck_Audit_Logger::STATUS_SKIPPED,
+				'Webhook ignored: duplicate delivery, already processed.'
+			);
+
+			return new WP_REST_Response(
+				array(
+					'success'  => true,
+					'repo_id'  => $repo_id,
+					'status'   => 'duplicate',
+					'deployed' => false,
+				),
+				200
+			);
+		}
+
+		// Opportunistic retention: no scheduler exists for this table, and a
+		// bounded delete on a new delivery keeps it from growing without one.
+		Puck_Webhook_Event_Store::prune();
+
+		// 3. Parse payload and check branch.
 		$payload = $request->get_json_params();
 		if ( ! is_array( $payload ) ) {
 			$payload = array();
 		}
 
-		$parsed = $provider->parse_webhook_payload( $payload );
+		$parsed        = $provider->parse_webhook_payload( $payload );
 		$target_branch = ! empty( $repo['branch'] ) ? $repo['branch'] : 'main';
 
 		if ( ! empty( $parsed['branch'] ) && $parsed['branch'] !== $target_branch ) {
@@ -107,7 +151,7 @@ class Puck_Webhook_Controller {
 			);
 		}
 
-		// 3. Purge update caches.
+		// 4. Purge update caches.
 		delete_transient( 'puck_update_' . $repo_id );
 		delete_site_transient( 'update_themes' );
 		delete_site_transient( 'update_plugins' );
@@ -117,7 +161,7 @@ class Puck_Webhook_Controller {
 			$this->registry->update_status( $repo_id, 'update_available', $parsed['after_sha'], 'Remote push detected' );
 		}
 
-		// 4. Trigger auto-deployment if enabled.
+		// 5. Trigger auto-deployment if enabled.
 		$deployed = false;
 		if ( ! empty( $repo['auto_deploy'] ) ) {
 			$upgrade_result = $this->upgrader->upgrade( $repo['slug'], $repo['type'] );
@@ -160,5 +204,38 @@ class Puck_Webhook_Controller {
 			),
 			200
 		);
+	}
+
+	/**
+	 * Extracts the provider's own delivery ID, when it sends one.
+	 *
+	 * This is recorded for operator visibility only — the idempotency guarantee
+	 * rests on the payload hash, so an unknown or absent header degrades the
+	 * record rather than the guarantee. That is why the header list can live here
+	 * instead of becoming an eight-implementation change to the provider SPI.
+	 *
+	 * @param WP_REST_Request $request Incoming webhook request.
+	 * @return string Delivery ID, or '' when the provider sends none.
+	 */
+	private function extract_event_id( WP_REST_Request $request ) {
+		$headers = array(
+			'x-github-delivery',    // GitHub.
+			'x-gitlab-event-uuid',  // GitLab.
+			'x-gitea-delivery',     // Gitea.
+			'x-forgejo-delivery',   // Forgejo / Codeberg.
+			'x-request-uuid',       // Bitbucket.
+			'x-ms-correlation-id',  // Azure DevOps.
+			'x-amz-sns-message-id', // AWS SNS.
+		);
+
+		foreach ( $headers as $header ) {
+			$value = $request->get_header( $header );
+
+			if ( ! empty( $value ) ) {
+				return sanitize_text_field( (string) $value );
+			}
+		}
+
+		return '';
 	}
 }

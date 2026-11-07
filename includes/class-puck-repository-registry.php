@@ -10,6 +10,11 @@
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Persists tracked repository configuration as a sanitized option array.
+ *
+ * @package Puck_Push_Pull
+ */
 class Puck_Repository_Registry {
 
 	/**
@@ -94,7 +99,7 @@ class Puck_Repository_Registry {
 	 * Saves or updates a repository.
 	 *
 	 * @param array $repo Repository data array.
-	 * @return bool True on success.
+	 * @return bool|WP_Error True on success, WP_Error when the target is already mapped.
 	 */
 	public function save( array $repo ) {
 		if ( empty( $repo['id'] ) ) {
@@ -102,7 +107,24 @@ class Puck_Repository_Registry {
 		}
 
 		// Sanitize values.
-		$id = sanitize_key( $repo['id'] );
+		$id   = sanitize_key( $repo['id'] );
+		$type = in_array( $repo['type'], array( 'theme', 'plugin' ), true ) ? $repo['type'] : 'theme';
+		$slug = sanitize_file_name( $repo['slug'] );
+
+		// One target may only be mapped once; two configs racing for the same
+		// directory would make deployments and update transients ambiguous.
+		$all = $this->get_all();
+		foreach ( $all as $existing_id => $existing ) {
+			if ( $existing_id === $id ) {
+				continue;
+			}
+			if ( isset( $existing['type'], $existing['slug'] ) && $existing['type'] === $type && $existing['slug'] === $slug ) {
+				return new WP_Error(
+					'puck_duplicate_target',
+					sprintf( 'A %s repository is already mapped to "%s".', $type, $slug )
+				);
+			}
+		}
 
 		// Encrypt token if provided in plaintext or newly updated.
 		$encrypted_token = isset( $repo['encrypted_token'] ) ? $repo['encrypted_token'] : '';
@@ -115,8 +137,8 @@ class Puck_Repository_Registry {
 
 		$normalized = array(
 			'id'              => $id,
-			'type'            => in_array( $repo['type'], array( 'theme', 'plugin' ), true ) ? $repo['type'] : 'theme',
-			'slug'            => sanitize_file_name( $repo['slug'] ),
+			'type'            => $type,
+			'slug'            => $slug,
 			'file'            => ! empty( $repo['file'] ) ? sanitize_text_field( $repo['file'] ) : '',
 			'name'            => ! empty( $repo['name'] ) ? sanitize_text_field( $repo['name'] ) : $repo['slug'],
 			'provider'        => ! empty( $repo['provider'] ) ? sanitize_key( $repo['provider'] ) : 'github',
@@ -136,7 +158,6 @@ class Puck_Repository_Registry {
 			'metadata'        => isset( $repo['metadata'] ) && is_array( $repo['metadata'] ) ? $repo['metadata'] : array(),
 		);
 
-		$all        = $this->get_all();
 		$all[ $id ] = $normalized;
 
 		$this->repositories = $all;
@@ -170,11 +191,11 @@ class Puck_Repository_Registry {
 			$repo = $this->get( $repo );
 		}
 
-		if ( empty( $repo['encrypted_token'] ) ) {
+		if ( empty( $repo ) || ! is_array( $repo ) || empty( $repo['encrypted_token'] ) ) {
 			return '';
 		}
 
-		return Puck_Secret_Vault::decrypt( $repo['encrypted_token'] );
+		return Puck_Secret_Vault::decrypt( (string) $repo['encrypted_token'] );
 	}
 
 	/**
@@ -184,6 +205,7 @@ class Puck_Repository_Registry {
 	 * @param string $status Status ('in_sync', 'update_available', 'ahead', 'error').
 	 * @param string $commit_sha Optional commit SHA.
 	 * @param string $message Optional status note.
+	 * @return void
 	 */
 	public function update_status( $id, $status, $commit_sha = '', $message = '' ) {
 		$repo = $this->get( $id );
@@ -256,6 +278,7 @@ class Puck_Repository_Registry {
 			$files = glob( $plugin_dir . '/*.php' );
 			if ( is_array( $files ) ) {
 				foreach ( $files as $f ) {
+					// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- reading a local plugin header; only the first 8KB is needed.
 					$content = file_get_contents( $f, false, null, 0, 8192 );
 					if ( preg_match( '/Plugin\s*Name\s*:/i', $content ) ) {
 						return $slug . '/' . basename( $f );

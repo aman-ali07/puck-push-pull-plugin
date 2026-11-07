@@ -10,6 +10,12 @@
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Installs or upgrades entities from a pinned remote revision without
+ * surfacing the WordPress upgrader UI.
+ *
+ * @package Puck_Push_Pull
+ */
 class Puck_Silent_Upgrader {
 
 	/**
@@ -26,6 +32,23 @@ class Puck_Silent_Upgrader {
 	 */
 	protected $registry;
 
+	/**
+	 * Whether the current upgrade should validate downloaded packages.
+	 *
+	 * The `upgrader_pre_download` filter must not be active for unrelated
+	 * updates or manual installs, so the hook is only registered while a
+	 * Puck-initiated upgrade is running.
+	 *
+	 * @var bool
+	 */
+	protected $validate_downloads = false;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param Puck_Repository_Registry $registry       Repository registry.
+	 * @param Puck_Backup_Manager      $backup_manager Backup manager.
+	 */
 	public function __construct( Puck_Repository_Registry $registry, Puck_Backup_Manager $backup_manager ) {
 		$this->registry       = $registry;
 		$this->backup_manager = $backup_manager;
@@ -39,6 +62,49 @@ class Puck_Silent_Upgrader {
 	 * @return true|WP_Error
 	 */
 	public function upgrade( $slug, $type = 'theme' ) {
+		$this->validate_downloads = true;
+		add_filter( 'upgrader_pre_download', array( $this, 'validate_downloaded_package' ), 10, 1 );
+
+		try {
+			return $this->run_upgrade( $slug, $type );
+		} finally {
+			remove_filter( 'upgrader_pre_download', array( $this, 'validate_downloaded_package' ), 10 );
+			$this->validate_downloads = false;
+		}
+	}
+
+	/**
+	 * Validates the package returned by the upgrader before extraction.
+	 *
+	 * WordPress applies `upgrader_pre_download` once before the download
+	 * (`false`) and again with the local file path afterwards. Only the
+	 * second call carries a path to inspect; returning a WP_Error aborts
+	 * the upgrade before `unzip_file()` runs.
+	 *
+	 * @param string|false|WP_Error $reply Downloaded package path or pre-download reply.
+	 * @return string|false|WP_Error
+	 */
+	public function validate_downloaded_package( $reply ) {
+		if ( ! $this->validate_downloads || ! is_string( $reply ) || '' === $reply ) {
+			return $reply;
+		}
+
+		$validation = Puck_Archive_Sanitizer::validate( $reply );
+		if ( is_wp_error( $validation ) ) {
+			return $validation;
+		}
+
+		return $reply;
+	}
+
+	/**
+	 * Runs the upgrade after download validation has been enabled.
+	 *
+	 * @param string $slug Entity directory slug.
+	 * @param string $type 'theme' or 'plugin'.
+	 * @return true|WP_Error
+	 */
+	protected function run_upgrade( $slug, $type ) {
 		require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
 		require_once ABSPATH . 'wp-admin/includes/file.php';
 
@@ -51,11 +117,17 @@ class Puck_Silent_Upgrader {
 			return new WP_Error( 'puck_repo_not_found', sprintf( 'Repository entity %s not found in registry.', $slug ) );
 		}
 
-		// 1. Create pre-upgrade snapshot backup.
+		// 1. Create pre-upgrade snapshot backup. Deployments fail closed: without
+		// a verified recovery point, overwriting production files is unsafe.
 		$backup_res = $this->backup_manager->create_snapshot( $slug, $type );
 		if ( is_wp_error( $backup_res ) ) {
-			// Log warning but continue if backup fails due to missing ZipArchive.
-			Puck_Audit_Logger::log( $slug, Puck_Audit_Logger::ACTION_PULL, Puck_Audit_Logger::STATUS_SKIPPED, 'Backup skipped: ' . $backup_res->get_error_message() );
+			Puck_Audit_Logger::log( $slug, Puck_Audit_Logger::ACTION_PULL, Puck_Audit_Logger::STATUS_FAILED, 'Deployment aborted: backup failed: ' . $backup_res->get_error_message() );
+
+			return new WP_Error(
+				'puck_backup_failed',
+				sprintf( 'Deployment aborted because the pre-deployment backup failed: %s', $backup_res->get_error_message() ),
+				array( 'backup_error' => $backup_res->get_error_code() )
+			);
 		}
 
 		// 2. Initialize appropriate WordPress core upgrader with Automatic_Upgrader_Skin.
@@ -73,13 +145,24 @@ class Puck_Silent_Upgrader {
 		}
 
 		if ( is_wp_error( $result ) ) {
+			$this->rollback_failed_deploy( $repo, $backup_res, $result );
+
 			return $result;
 		}
 
 		// 3. Update stamp file (.gitcommit) and registry state.
 		$dir = $this->registry->get_entity_path( $repo );
 		if ( ! empty( $repo['last_commit_sha'] ) && is_dir( $dir ) ) {
-			@file_put_contents( trailingslashit( $dir ) . '.gitcommit', $repo['last_commit_sha'] );
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- writes a plain stamp file next to the deployed entity; WP_Filesystem adds no capability handling for plugin-owned paths.
+			$stamp_written = file_put_contents( trailingslashit( $dir ) . '.gitcommit', $repo['last_commit_sha'] );
+			if ( false === $stamp_written ) {
+				Puck_Audit_Logger::log(
+					$repo['id'],
+					Puck_Audit_Logger::ACTION_PULL,
+					Puck_Audit_Logger::STATUS_SKIPPED,
+					'Deploy succeeded but the local .gitcommit stamp could not be written; next remote check may re-offer the same version.'
+				);
+			}
 		}
 
 		// 4. Invalidate caches.
@@ -90,5 +173,59 @@ class Puck_Silent_Upgrader {
 		}
 
 		return true;
+	}
+
+	/**
+	 * Restores the pre-deployment snapshot after a failed upgrade.
+	 *
+	 * WordPress's upgrader writes into the live target, so a failed upgrade can
+	 * leave a partially updated entity on disk. Returning the error alone would
+	 * report the failure while leaving the site broken; the snapshot taken moments
+	 * earlier is the only known-good state, so it is restored first.
+	 *
+	 * The original error is returned unchanged, so callers that match on its code
+	 * keep working. This restores files a failed deploy overwrote but cannot
+	 * remove files it added — exact-state restoration is tracked as TASK-12.
+	 *
+	 * @param array    $repo       Repository record.
+	 * @param string   $backup_zip Snapshot path returned by create_snapshot().
+	 * @param WP_Error $error      Original upgrade error.
+	 * @return void
+	 */
+	protected function rollback_failed_deploy( array $repo, $backup_zip, WP_Error $error ) {
+		$dir = $this->registry->get_entity_path( $repo );
+
+		if ( ! is_string( $backup_zip ) || '' === $backup_zip || ! is_dir( $dir ) ) {
+			Puck_Audit_Logger::log(
+				$repo['id'],
+				Puck_Audit_Logger::ACTION_PULL,
+				Puck_Audit_Logger::STATUS_FAILED,
+				sprintf( 'Deployment failed and could not be rolled back automatically: %s', $error->get_error_message() )
+			);
+
+			return;
+		}
+
+		$restored = $this->backup_manager->restore_snapshot( $backup_zip, $dir );
+
+		if ( is_wp_error( $restored ) || true !== $restored ) {
+			$reason = is_wp_error( $restored ) ? $restored->get_error_message() : 'archive extraction failed';
+
+			Puck_Audit_Logger::log(
+				$repo['id'],
+				Puck_Audit_Logger::ACTION_PULL,
+				Puck_Audit_Logger::STATUS_FAILED,
+				sprintf( 'Deployment failed AND the automatic rollback failed (%s). Manual restore required from %s. Cause: %s', $reason, $backup_zip, $error->get_error_message() )
+			);
+
+			return;
+		}
+
+		Puck_Audit_Logger::log(
+			$repo['id'],
+			Puck_Audit_Logger::ACTION_PULL,
+			Puck_Audit_Logger::STATUS_FAILED,
+			sprintf( 'Deployment failed; target rolled back to the pre-deployment snapshot. Cause: %s', $error->get_error_message() )
+		);
 	}
 }

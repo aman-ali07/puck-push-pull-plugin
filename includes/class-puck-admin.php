@@ -15,6 +15,11 @@
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Registers and renders the plugin's admin dashboard (5-tab SPA shell).
+ *
+ * @package Puck_Push_Pull
+ */
 class Puck_Admin {
 
 	/**
@@ -43,6 +48,13 @@ class Puck_Admin {
 	 */
 	protected $update_manager;
 
+	/**
+	 * Constructor.
+	 *
+	 * @param Puck_Repository_Registry $registry       Repository registry.
+	 * @param Puck_Push_Manager        $push_manager   Push manager.
+	 * @param Puck_Update_Manager      $update_manager Update manager.
+	 */
 	public function __construct(
 		Puck_Repository_Registry $registry,
 		Puck_Push_Manager $push_manager,
@@ -55,19 +67,21 @@ class Puck_Admin {
 
 	/**
 	 * Registers admin hooks.
+	 *
+	 * @return void
 	 */
 	public function register_hooks() {
 		add_action( 'admin_menu', array( $this, 'register_menu' ) );
 		add_action( 'admin_head', array( $this, 'admin_menu_icon_css' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
 		add_action( 'wp_dashboard_setup', array( $this, 'register_dashboard_widget' ) );
-		add_filter( 'plugin_action_links_' . PUCK_PLUGIN_BASENAME, array( $this, 'action_links' ) );
+		add_filter( 'plugin_action_links_' . plugin_basename( PUCK_PLUGIN_FILE ), array( $this, 'action_links' ) );
 	}
 
 	/**
 	 * Adds quick settings link on plugins.php page.
 	 *
-	 * @param array $links
+	 * @param array $links Existing plugin action links.
 	 * @return array
 	 */
 	public function action_links( array $links ) {
@@ -82,6 +96,8 @@ class Puck_Admin {
 
 	/**
 	 * Registers WordPress top-level admin menu.
+	 *
+	 * @return void
 	 */
 	public function register_menu() {
 		add_menu_page(
@@ -98,6 +114,8 @@ class Puck_Admin {
 	/**
 	 * Injects CSS into the admin head across all admin pages to ensure the
 	 * Puck Push & Pull sidebar menu icon scales strictly to the standard 20x20px dimension.
+	 *
+	 * @return void
 	 */
 	public function admin_menu_icon_css() {
 		?>
@@ -132,6 +150,8 @@ class Puck_Admin {
 
 	/**
 	 * Registers Puck Sync WordPress Dashboard Widget.
+	 *
+	 * @return void
 	 */
 	public function register_dashboard_widget() {
 		wp_add_dashboard_widget(
@@ -143,10 +163,12 @@ class Puck_Admin {
 
 	/**
 	 * Renders Puck Sync WordPress Dashboard Widget.
+	 *
+	 * @return void
 	 */
 	public function render_dashboard_widget() {
-		$repos = $this->registry->get_all();
-		$repo_count = count( $repos );
+		$repos        = $this->registry->get_all();
+		$repo_count   = count( $repos );
 		$update_count = 0;
 
 		$repo_items = array();
@@ -154,13 +176,13 @@ class Puck_Admin {
 			$update     = $this->update_manager->check_update( $id );
 			$has_update = ! empty( $update['has_update'] );
 			if ( $has_update ) {
-				$update_count++;
+				++$update_count;
 			}
 
 			$version   = $this->update_manager->detect_installed_version( $repo );
 			$commit    = $this->update_manager->detect_installed_commit( $repo );
 			$short_sha = ! empty( $commit ) ? substr( $commit, 0, 7 ) : '';
-			$last_sync = ! empty( $repo['last_pull_time'] ) ? human_time_diff( $repo['last_pull_time'], current_time( 'timestamp' ) ) . ' ' . __( 'ago', 'puck-push-pull' ) : __( 'Never', 'puck-push-pull' );
+			$last_sync = ! empty( $repo['last_synced_at'] ) ? human_time_diff( strtotime( $repo['last_synced_at'] ), time() ) . ' ' . __( 'ago', 'puck-push-pull' ) : __( 'Never', 'puck-push-pull' );
 
 			$repo_items[] = array(
 				'id'         => $id,
@@ -304,6 +326,9 @@ class Puck_Admin {
 
 	/**
 	 * Enqueues admin stylesheet and JavaScript controller.
+	 *
+	 * @param string $hook Current admin page hook suffix.
+	 * @return void
 	 */
 	public function enqueue_assets( $hook ) {
 		if ( ! in_array( $hook, array( 'toplevel_page_' . self::PAGE_SLUG, 'themes.php', 'plugins.php', 'index.php' ), true ) ) {
@@ -381,6 +406,8 @@ class Puck_Admin {
 
 	/**
 	 * Renders main administrative screen.
+	 *
+	 * @return void
 	 */
 	public function render_page() {
 		if ( ! current_user_can( 'manage_options' ) ) {
@@ -453,7 +480,10 @@ class Puck_Admin {
 				<div class="puck-diag-item puck-diag-good">
 					<span class="puck-dot"></span>
 					<strong><?php esc_html_e( 'Connected Trackers:', 'puck-push-pull' ); ?></strong>
-					<?php printf( esc_html__( '%1$d Plugins, %2$d Themes', 'puck-push-pull' ), $plugin_count, $theme_count ); ?>
+					<?php
+					// translators: %1$d: plugin count, %2$d: theme count.
+					printf( esc_html__( '%1$d Plugins, %2$d Themes', 'puck-push-pull' ), (int) $plugin_count, (int) $theme_count );
+					?>
 				</div>
 			</div>
 
@@ -505,11 +535,11 @@ class Puck_Admin {
 								</button>
 								<button type="button" class="puck-filter-btn" data-filter="plugin">
 									<span class="dashicons dashicons-admin-plugins"></span>
-									<?php esc_html_e( 'Plugins', 'puck-push-pull' ); ?> (<?php echo esc_html( $plugin_count ); ?>)
+									<?php esc_html_e( 'Plugins', 'puck-push-pull' ); ?> (<?php echo esc_html( (string) $plugin_count ); ?>)
 								</button>
 								<button type="button" class="puck-filter-btn" data-filter="theme">
 									<span class="dashicons dashicons-admin-appearance"></span>
-									<?php esc_html_e( 'Themes', 'puck-push-pull' ); ?> (<?php echo esc_html( $theme_count ); ?>)
+									<?php esc_html_e( 'Themes', 'puck-push-pull' ); ?> (<?php echo esc_html( (string) $theme_count ); ?>)
 								</button>
 							</div>
 						</div>
@@ -517,12 +547,12 @@ class Puck_Admin {
 						<div class="puck-grid-cards">
 							<?php
 							foreach ( $repositories as $repo ) :
-								$update     = $this->update_manager->check_entity_update( $repo );
-								$has_update = ! empty( $update['has_update'] );
-								$version    = $this->update_manager->detect_installed_version( $repo );
-								$commit     = $this->update_manager->detect_installed_commit( $repo );
-								$is_plugin  = 'plugin' === $repo['type'];
-								$plugin_file= $is_plugin ? $this->registry->resolve_plugin_file( $repo ) : '';
+								$update      = $this->update_manager->check_entity_update( $repo );
+								$has_update  = ! empty( $update['has_update'] );
+								$version     = $this->update_manager->detect_installed_version( $repo );
+								$commit      = $this->update_manager->detect_installed_commit( $repo );
+								$is_plugin   = 'plugin' === $repo['type'];
+								$plugin_file = $is_plugin ? $this->registry->resolve_plugin_file( $repo ) : '';
 								?>
 								<div class="puck-card puck-repo-card" data-repo-id="<?php echo esc_attr( $repo['id'] ); ?>" data-type="<?php echo esc_attr( $repo['type'] ); ?>">
 									<div class="puck-repo-card-top">
@@ -664,8 +694,18 @@ class Puck_Admin {
 								<div class="puck-card">
 									<div class="puck-card-header">
 										<div>
-											<h2><?php printf( esc_html__( 'Outbound Commit Studio — %s', 'puck-push-pull' ), esc_html( $selected_repo['name'] ) ); ?></h2>
-											<p><?php printf( esc_html__( 'Committing changes from local %1$s "%2$s" directly to remote branch "%3$s".', 'puck-push-pull' ), esc_html( $selected_repo['type'] ), esc_html( $selected_repo['slug'] ), esc_html( $selected_repo['branch'] ) ); ?></p>
+											<h2>
+											<?php
+											// translators: %s: repository name.
+											printf( esc_html__( 'Outbound Commit Studio — %s', 'puck-push-pull' ), esc_html( $selected_repo['name'] ) );
+											?>
+											</h2>
+											<p>
+											<?php
+											// translators: %1$s: entity type, %2$s: slug, %3$s: branch name.
+											printf( esc_html__( 'Committing changes from local %1$s "%2$s" directly to remote branch "%3$s".', 'puck-push-pull' ), esc_html( $selected_repo['type'] ), esc_html( $selected_repo['slug'] ), esc_html( $selected_repo['branch'] ) );
+											?>
+											</p>
 										</div>
 										<button type="button" class="puck-btn puck-btn-subtle" id="puck-btn-refresh-diff" data-id="<?php echo esc_attr( $selected_repo['id'] ); ?>">
 											<span class="dashicons dashicons-update"></span>
@@ -716,7 +756,10 @@ class Puck_Admin {
 										<div class="puck-form-actions">
 											<button type="submit" class="puck-btn puck-btn-primary puck-btn-lg" id="puck-btn-submit-push">
 												<span class="dashicons dashicons-upload"></span>
-												<?php printf( esc_html__( 'Commit & Push %s to Remote', 'puck-push-pull' ), esc_html( ucfirst( $selected_repo['type'] ) ) ); ?>
+												<?php
+												// translators: %s: entity type (Plugin or Theme).
+												printf( esc_html__( 'Commit & Push %s to Remote', 'puck-push-pull' ), esc_html( ucfirst( $selected_repo['type'] ) ) );
+												?>
 											</button>
 										</div>
 									</form>
@@ -734,7 +777,8 @@ class Puck_Admin {
 						<p><?php esc_html_e( 'Configure these webhook endpoints in your Git provider repository settings to trigger automatic, instant deployment whenever code is pushed to your monitored branch.', 'puck-push-pull' ); ?></p>
 
 						<div class="puck-webhooks-list">
-							<?php foreach ( $repositories as $repo ) :
+							<?php
+							foreach ( $repositories as $repo ) :
 								$webhook_url = rest_url( 'puck/v1/webhook/' . $repo['id'] );
 								if ( 'bitbucket' === $repo['provider'] ) {
 									$webhook_url = add_query_arg( 'secret_key', $repo['webhook_secret'], $webhook_url );
@@ -853,7 +897,7 @@ class Puck_Admin {
 								<div class="puck-input-group">
 									<input type="number" min="1" max="10" class="puck-input" value="3" readonly />
 								</div>
-								<small class="puck-hint"><?php esc_html_e( 'Snapshots are saved to wp-content/uploads/puck-backups/ before every deployment of themes and plugins.', 'puck-push-pull' ); ?></small>
+								<small class="puck-hint"><?php esc_html_e( 'Snapshots are saved to a protected, randomly named folder under wp-content/uploads/ before every deployment of themes and plugins.', 'puck-push-pull' ); ?></small>
 							</div>
 						</div>
 					</div>
