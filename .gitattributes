@@ -1,22 +1,19 @@
-# Normalize line endings in the repository. PHP, JS, CSS, and docs stay LF
-# on every platform so Windows contributors do not create whitespace-only diffs.
-* text=auto eol=lf
+# Keeps development files out of the distribution zip.
+#
+# `git archive` (and therefore the WordPress plugin ZIP, and GitHub's
+# "Download ZIP" for a release) honours these, so the shipped package contains
+# only what WordPress loads. Without this the zip carries the whole test suite,
+# the dev tooling config, and CI wiring — which plugin review flags and users
+# then install for no reason.
 
-*.php text eol=lf
-*.css text eol=lf
-*.js text eol=lf
-*.json text eol=lf
-*.md text eol=lf
-*.neon text eol=lf
-*.svg text eol=lf
-*.xml text eol=lf
-*.yaml text eol=lf
-*.yml text eol=lf
-*.sh text eol=lf
-
-*.gif binary
-*.ico binary
-*.jpeg binary
-*.jpg binary
-*.png binary
-*.zip binary
+/.github/             export-ignore
+/tests/               export-ignore
+/tools/               export-ignore
+/composer.json        export-ignore
+/composer.lock        export-ignore
+/phpunit.xml          export-ignore
+/phpstan.neon         export-ignore
+/.phpcs.xml.dist      export-ignore
+/.gitattributes       export-ignore
+/.gitignore           export-ignore
+/.editorconfig        export-ignore
