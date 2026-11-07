@@ -20,14 +20,15 @@ defined( 'ABSPATH' ) || exit;
 
 // Plugin Core Constants.
 define( 'PUCK_VERSION', '1.1.0' );
-define( 'PUCK_DB_VERSION', '1.1.0' );
+define( 'PUCK_DB_VERSION', '1.1.1' );
 define( 'PUCK_PLUGIN_FILE', __FILE__ );
 define( 'PUCK_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
-define( 'PUCK_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 
 // Load Subsystems.
 require_once PUCK_PLUGIN_DIR . 'includes/class-puck-secret-vault.php';
 require_once PUCK_PLUGIN_DIR . 'includes/class-puck-audit-logger.php';
+require_once PUCK_PLUGIN_DIR . 'includes/class-puck-webhook-event-store.php';
+require_once PUCK_PLUGIN_DIR . 'includes/class-puck-cron.php';
 require_once PUCK_PLUGIN_DIR . 'includes/class-puck-repository-registry.php';
 require_once PUCK_PLUGIN_DIR . 'includes/class-puck-manifest-scanner.php';
 require_once PUCK_PLUGIN_DIR . 'includes/class-puck-backup-manager.php';

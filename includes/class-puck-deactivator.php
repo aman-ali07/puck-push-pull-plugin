@@ -28,5 +28,6 @@ class Puck_Deactivator {
 
 		// Clear any scheduled sync events.
 		wp_clear_scheduled_hook( 'puck_cron_check_updates' );
+		wp_clear_scheduled_hook( 'puck_cron_prune_logs' );
 	}
 }

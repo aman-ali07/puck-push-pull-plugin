@@ -19,6 +19,7 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 - **Audit metadata:** `puck_logs` gains `correlation_id` (UUID v4, generated per log record unless the caller supplies one), `actor` (user ID), and `duration` (decimal seconds). `Puck_Audit_Logger::new_correlation_id()` added.
 - **Schema upgrade path:** `Puck_Activator::maybe_upgrade()` runs `dbDelta` on `plugins_loaded` when `puck_db_version` differs from `PUCK_DB_VERSION`.
 - **`Puck_Manifest_Scanner::find_oversized_files()`** to detect `LARGE_FILE:` markers before push.
+- **Provider contract test suite** (`tests/unit/ProviderContractTest.php`, 39 cases): pins driver identity and ID uniqueness, webhook payload normalisation for all 8 drivers, and constant-time webhook signature verification, for every shipped provider.
 - **Cross-platform contributor tooling:** Composer scripts (`composer lint`, `test`, `cs`, `analyse`), `tools/lint.php` (shell-free `php -l` runner), committed `composer.lock`, LF enforcement via `.gitattributes`, `.phpcs.xml.dist`, `phpstan.neon`, and a GitHub Actions matrix (Ubuntu/macOS/Windows × PHP 8.1–8.3).
 - **Open-source project files:** `LICENSE` (GPLv2) and `CONTRIBUTING.md`.
 
@@ -30,6 +31,14 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 - **Fail-closed deployment (ISSUE-09):** backup failure aborts with `WP_Error( 'puck_backup_failed' )` and writes a `failed` audit row.
 - **Archive traversal (ISSUE-10):** provider ZIPs are validated before WordPress extracts them.
 - **Missing audit fields (ISSUE-11):** correlation ID, actor, and duration are persisted and surfaced by `wp puck logs`.
+- **Generic Git CLI webhook handling (fail closed):** `verify_webhook_signature()` previously returned `true` for **every** request, so any caller could trigger a deployment on a CLI-backed repository. It now returns `false`, and `parse_webhook_payload()` returns the full normalised envelope instead of a bare `array()`.
+- **Scheduled maintenance (ISSUE-13 / ISSUE-16):** `Puck_Cron` registers `puck_cron_check_updates` and `puck_cron_prune_logs`. Neither had ever been scheduled — the deactivator cleared a hook nothing created — so automatic update checks never ran, the `auto_sync_interval` setting had no effect, and the audit log grew without bound. Scheduling is asserted on `init` rather than in `activate()`, so already-active installs pick it up without reactivation; a changed interval clears and re-registers, and an unrecognised interval falls back to `hourly`.
+- **Exact-state rollback (ISSUE-05 / TASK-12):** `restore_snapshot()` now unpacks into a sibling staging tree and promotes it into place, moving the live tree aside first so a failed promotion restores the original. Files added after the snapshot (including nested ones) no longer survive a rollback, so the target matches the snapshot exactly.
+- **Automatic rollback on failed deployment (ISSUE-04 / TASK-10 phase 1):** a failed `Theme_Upgrader`/`Plugin_Upgrader` run now restores the pre-deployment snapshot instead of leaving a partially written entity on disk. The original error is returned unchanged, so callers matching on its code keep working. If the restore itself fails, the audit row says manual restore is required and names the archive.
+- **Webhook idempotency (ISSUE-08):** every delivery is recorded in `{prefix}puck_webhook_events`, unique per `(repo_id, payload_hash)` with the hash taken from the raw request body. A provider retry now returns `200 duplicate` and writes only an audit row instead of deploying a second time. This adds a table, so `PUCK_DB_VERSION` moves to `1.1.1` and existing installs migrate on `plugins_loaded`.
+- **AWS SNS webhook verification (ISSUE-21):** `Puck_Provider_AWS::verify_webhook_signature()` accepted any request carrying an `x-amz-sns-message-type` header, so anyone who knew a repository ID could trigger a deployment. It now verifies Amazon's RSA signature over the canonical message string, fetches the signing certificate only from an HTTPS `sns.<region>.amazonaws.com` host ending in `.pem`, and pins `TopicArn` to the configured webhook secret. The webhook controller also stopped skipping verification when no secret is configured — that gate was what made the driver bug exploitable in the default configuration.
+- **Unused constant removed:** `PUCK_PLUGIN_URL` was defined but referenced nowhere; removed along with the test-bootstrap stub that fed it.
+- **`localhost` SSL bypass (ISSUE-22):** `Puck_Abstract_Provider::should_verify_ssl()` compared hosts with a pattern that required a dot before the suffix, so bare `localhost` never matched and the development bypass did nothing for it. `localhost` is now matched explicitly. Fail-safe direction — verification stayed enabled — but the bypass now behaves as documented.
 
 ### Database migration
 
@@ -38,10 +47,10 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 
 ### Verification performed
 
-- `composer lint` (`tools/lint.php`) reports all 46 PHP files outside `vendor/` as syntax-clean.
+- `composer lint` (`tools/lint.php`) reports all 48 PHP files outside `vendor/` as syntax-clean.
 - Plugin boot smoke test executed with WordPress-function stubs: **8 providers registered**, `PUCK_VERSION=1.1.0`, `PUCK_DB_VERSION=1.1.0`, `Puck_Archive_Sanitizer` loaded.
 - Archive sanitizer exercised with real ZIPs: valid archive → `true`; `../../evil.php` → `puck_zip_unsafe_entry`; missing file → `puck_zip_missing`; `..`, absolute, Windows-drive, and null-byte paths rejected; `a/./b` and normal paths accepted.
-- **Unit suite executed clean:** 34 cases across 7 files, 0 failures (PHP 8.3.6). `composer cs` reports 0 errors / 0 warnings and `composer analyse` reports 0 errors. `composer` is not on `PATH` in that environment; the equivalent direct `vendor/bin/` invocations are documented in `AGENTS.md` §9.
+- **Unit suite executed clean:** 100 cases, 0 failures / 309 assertions (PHP 8.3.6). Six cases have since been added for scheduled maintenance, bringing the suite to 106 cases; that run is pending. `composer cs` reports 0 errors / 0 warnings and `composer analyse` reports 0 errors. `composer` is not on `PATH` in that environment; the equivalent direct `vendor/bin/` invocations are documented in `AGENTS.md` §9.
 
 ### Known gaps still open in this release
 

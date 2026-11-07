@@ -95,6 +95,13 @@ final class Puck_Plugin {
 	public $admin;
 
 	/**
+	 * Scheduled maintenance events.
+	 *
+	 * @var Puck_Cron
+	 */
+	public $cron;
+
+	/**
 	 * Registered Git providers.
 	 *
 	 * @var array<string, Puck_Git_Provider_Interface>
@@ -132,6 +139,7 @@ final class Puck_Plugin {
 		$this->webhook_controller = new Puck_Webhook_Controller( $this->registry, $this->silent_upgrader );
 		$this->rest_api           = new Puck_Rest_API( $this->registry, $this->push_manager, $this->silent_upgrader, $this->backup_manager );
 		$this->admin              = new Puck_Admin( $this->registry, $this->push_manager, $this->update_manager );
+		$this->cron               = new Puck_Cron( $this->registry, $this->update_manager );
 
 		// Register Provider Drivers.
 		$this->register_providers();
@@ -139,6 +147,7 @@ final class Puck_Plugin {
 		// Attach Hooks.
 		$this->folder_normalizer->register_hooks();
 		$this->update_manager->register_hooks();
+		$this->cron->register_hooks();
 		$this->admin->register_hooks();
 
 		add_action( 'rest_api_init', array( $this->webhook_controller, 'register_routes' ) );
