@@ -148,6 +148,7 @@ final class Puck_Plugin {
 		$this->folder_normalizer->register_hooks();
 		$this->update_manager->register_hooks();
 		$this->cron->register_hooks();
+		add_action( 'init', array( $this, 'load_textdomain' ) );
 		$this->admin->register_hooks();
 
 		add_action( 'rest_api_init', array( $this->webhook_controller, 'register_routes' ) );
@@ -196,5 +197,20 @@ final class Puck_Plugin {
 	 */
 	public function get_providers() {
 		return $this->providers;
+	}
+
+	/**
+	 * Loads bundled translations.
+	 *
+	 * The header declares `Text Domain` and `Domain Path: /languages`, but those
+	 * only take effect for plugins distributed through WordPress.org. On a
+	 * self-hosted install nothing is loaded unless this runs, so a language pack
+	 * dropped into `languages/` would silently do nothing. Hooked to `init`
+	 * rather than run at load time, as WP 6.7+ expects.
+	 *
+	 * @return void
+	 */
+	public function load_textdomain() {
+		load_plugin_textdomain( 'puck-push-pull', false, dirname( plugin_basename( PUCK_PLUGIN_FILE ) ) . '/languages' );
 	}
 }
