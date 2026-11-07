@@ -11,6 +11,11 @@
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Resolves the live WordPress entity path for a tracked repository.
+ *
+ * @package Puck_Push_Pull
+ */
 class Puck_Folder_Normalizer {
 
 	/**
@@ -20,6 +25,11 @@ class Puck_Folder_Normalizer {
 	 */
 	protected $registry;
 
+	/**
+	 * Constructor.
+	 *
+	 * @param Puck_Repository_Registry $registry Repository registry.
+	 */
 	public function __construct( Puck_Repository_Registry $registry ) {
 		$this->registry = $registry;
 	}
@@ -48,7 +58,7 @@ class Puck_Folder_Normalizer {
 			return $source; // Not an entity managed by Puck Push & Pull.
 		}
 
-		$source_dir_name = basename( untrailingslashit( $source ) );
+		$source_dir_name  = basename( untrailingslashit( $source ) );
 		$corrected_source = trailingslashit( $remote_source ) . $target_slug . '/';
 
 		// If extracted folder already matches slug, nothing to rename.
@@ -77,8 +87,8 @@ class Puck_Folder_Normalizer {
 	/**
 	 * Determines target slug from upgrader hook extra parameters.
 	 *
-	 * @param array $hook_extra
-	 * @return string|null
+	 * @param array $hook_extra Hook context metadata.
+	 * @return string|null Resolved slug, or null when not a Puck-managed entity.
 	 */
 	protected function resolve_target_slug( array $hook_extra ) {
 		// Themes.

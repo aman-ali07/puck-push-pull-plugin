@@ -3,7 +3,7 @@
  * Plugin Name:       Puck Push & Pull
  * Plugin URI:        https://wordpress.org/plugins/puck-push-pull/
  * Description:       Multi-platform bidirectional Git synchronization engine for WordPress. Push and deploy themes and plugins across GitHub, GitLab, Bitbucket, Gitea, Azure DevOps, and AWS CodeCommit.
- * Version:           1.0.20
+ * Version:           1.1.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Harsh Trivedi
@@ -19,8 +19,8 @@
 defined( 'ABSPATH' ) || exit;
 
 // Plugin Core Constants.
-define( 'PUCK_VERSION', '1.0.35' );
-define( 'PUCK_DB_VERSION', '1.0.0' );
+define( 'PUCK_VERSION', '1.1.0' );
+define( 'PUCK_DB_VERSION', '1.1.0' );
 define( 'PUCK_PLUGIN_FILE', __FILE__ );
 define( 'PUCK_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'PUCK_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -33,6 +33,7 @@ require_once PUCK_PLUGIN_DIR . 'includes/class-puck-repository-registry.php';
 require_once PUCK_PLUGIN_DIR . 'includes/class-puck-manifest-scanner.php';
 require_once PUCK_PLUGIN_DIR . 'includes/class-puck-backup-manager.php';
 require_once PUCK_PLUGIN_DIR . 'includes/class-puck-folder-normalizer.php';
+require_once PUCK_PLUGIN_DIR . 'includes/class-puck-archive-sanitizer.php';
 require_once PUCK_PLUGIN_DIR . 'includes/class-puck-silent-upgrader.php';
 require_once PUCK_PLUGIN_DIR . 'includes/class-puck-update-manager.php';
 require_once PUCK_PLUGIN_DIR . 'includes/class-puck-push-manager.php';
@@ -64,6 +65,9 @@ if ( defined( 'WP_CLI' ) && WP_CLI ) {
 register_activation_hook( __FILE__, array( 'Puck_Activator', 'activate' ) );
 register_deactivation_hook( __FILE__, array( 'Puck_Deactivator', 'deactivate' ) );
 
+// Apply schema changes to existing installations without re-activation.
+add_action( 'plugins_loaded', array( 'Puck_Activator', 'maybe_upgrade' ) );
+
 /**
  * Boots the master plugin container on plugins_loaded.
  *
@@ -73,4 +77,9 @@ function puck_push_pull() {
 	return Puck_Plugin::instance();
 }
 
-add_action( 'plugins_loaded', 'puck_push_pull' );
+add_action(
+	'plugins_loaded',
+	static function () {
+		puck_push_pull();
+	}
+);

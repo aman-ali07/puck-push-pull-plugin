@@ -10,6 +10,11 @@
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Exposes authenticated admin AJAX endpoints backed by the plugin's managers.
+ *
+ * @package Puck_Push_Pull
+ */
 class Puck_Rest_API {
 
 	/**
@@ -40,6 +45,14 @@ class Puck_Rest_API {
 	 */
 	protected $backup_manager;
 
+	/**
+	 * Constructor.
+	 *
+	 * @param Puck_Repository_Registry $registry      Repository registry.
+	 * @param Puck_Push_Manager        $push_manager  Push manager.
+	 * @param Puck_Silent_Upgrader     $upgrader      Silent upgrader.
+	 * @param Puck_Backup_Manager      $backup_manager Backup manager.
+	 */
 	public function __construct(
 		Puck_Repository_Registry $registry,
 		Puck_Push_Manager $push_manager,
@@ -54,65 +67,99 @@ class Puck_Rest_API {
 
 	/**
 	 * Registers admin routes.
+	 *
+	 * @return void
 	 */
 	public function register_routes() {
 		$namespace = 'puck/v1/admin';
 
 		// Test Connection.
-		register_rest_route( $namespace, '/test-connection', array(
-			'methods'             => WP_REST_Server::CREATABLE,
-			'callback'            => array( $this, 'api_test_connection' ),
-			'permission_callback' => array( $this, 'check_admin_permission' ),
-		) );
+		register_rest_route(
+			$namespace,
+			'/test-connection',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'api_test_connection' ),
+				'permission_callback' => array( $this, 'check_admin_permission' ),
+			)
+		);
 
 		// Differential Scan.
-		register_rest_route( $namespace, '/diff/(?P<repo_id>[a-zA-Z0-9_\-]+)', array(
-			'methods'             => WP_REST_Server::READABLE,
-			'callback'            => array( $this, 'api_get_diff' ),
-			'permission_callback' => array( $this, 'check_admin_permission' ),
-		) );
+		register_rest_route(
+			$namespace,
+			'/diff/(?P<repo_id>[a-zA-Z0-9_\-]+)',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'api_get_diff' ),
+				'permission_callback' => array( $this, 'check_admin_permission' ),
+			)
+		);
 
 		// Execute Outbound Push.
-		register_rest_route( $namespace, '/push', array(
-			'methods'             => WP_REST_Server::CREATABLE,
-			'callback'            => array( $this, 'api_execute_push' ),
-			'permission_callback' => array( $this, 'check_admin_permission' ),
-		) );
+		register_rest_route(
+			$namespace,
+			'/push',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'api_execute_push' ),
+				'permission_callback' => array( $this, 'check_admin_permission' ),
+			)
+		);
 
 		// Execute Inbound Pull/Deploy.
-		register_rest_route( $namespace, '/pull', array(
-			'methods'             => WP_REST_Server::CREATABLE,
-			'callback'            => array( $this, 'api_execute_pull' ),
-			'permission_callback' => array( $this, 'check_admin_permission' ),
-		) );
+		register_rest_route(
+			$namespace,
+			'/pull',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'api_execute_pull' ),
+				'permission_callback' => array( $this, 'check_admin_permission' ),
+			)
+		);
 
 		// Rollback.
-		register_rest_route( $namespace, '/rollback', array(
-			'methods'             => WP_REST_Server::CREATABLE,
-			'callback'            => array( $this, 'api_execute_rollback' ),
-			'permission_callback' => array( $this, 'check_admin_permission' ),
-		) );
+		register_rest_route(
+			$namespace,
+			'/rollback',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'api_execute_rollback' ),
+				'permission_callback' => array( $this, 'check_admin_permission' ),
+			)
+		);
 
 		// Purge Cache.
-		register_rest_route( $namespace, '/purge-cache', array(
-			'methods'             => WP_REST_Server::CREATABLE,
-			'callback'            => array( $this, 'api_purge_cache' ),
-			'permission_callback' => array( $this, 'check_admin_permission' ),
-		) );
+		register_rest_route(
+			$namespace,
+			'/purge-cache',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'api_purge_cache' ),
+				'permission_callback' => array( $this, 'check_admin_permission' ),
+			)
+		);
 
 		// Save Repository.
-		register_rest_route( $namespace, '/save-repo', array(
-			'methods'             => WP_REST_Server::CREATABLE,
-			'callback'            => array( $this, 'api_save_repo' ),
-			'permission_callback' => array( $this, 'check_admin_permission' ),
-		) );
+		register_rest_route(
+			$namespace,
+			'/save-repo',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'api_save_repo' ),
+				'permission_callback' => array( $this, 'check_admin_permission' ),
+			)
+		);
 
 		// Delete Repository.
-		register_rest_route( $namespace, '/delete-repo', array(
-			'methods'             => WP_REST_Server::CREATABLE,
-			'callback'            => array( $this, 'api_delete_repo' ),
-			'permission_callback' => array( $this, 'check_admin_permission' ),
-		) );
+		register_rest_route(
+			$namespace,
+			'/delete-repo',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'api_delete_repo' ),
+				'permission_callback' => array( $this, 'check_admin_permission' ),
+			)
+		);
 	}
 
 	/**
@@ -126,21 +173,30 @@ class Puck_Rest_API {
 
 	/**
 	 * Tests connection to a Git provider.
+	 *
+	 * @param WP_REST_Request $request REST request with provider credentials.
+	 * @return WP_REST_Response
 	 */
 	public function api_test_connection( WP_REST_Request $request ) {
-		$params   = $request->get_json_params();
+		$params      = $request->get_json_params();
 		$provider_id = isset( $params['provider'] ) ? sanitize_key( $params['provider'] ) : 'github';
 		$provider    = puck_push_pull()->get_provider( $provider_id );
 
 		if ( ! $provider ) {
-			return new WP_REST_Response( array( 'success' => false, 'message' => 'Provider not recognized.' ), 400 );
+			return new WP_REST_Response(
+				array(
+					'success' => false,
+					'message' => 'Provider not recognized.',
+				),
+				400
+			);
 		}
 
 		$config = array(
-			'owner'           => isset( $params['owner'] ) ? sanitize_text_field( $params['owner'] ) : '',
-			'repo_name'       => isset( $params['repo_name'] ) ? sanitize_text_field( $params['repo_name'] ) : '',
-			'token'           => isset( $params['token'] ) ? trim( $params['token'] ) : '',
-			'metadata'        => isset( $params['metadata'] ) ? (array) $params['metadata'] : array(),
+			'owner'     => isset( $params['owner'] ) ? sanitize_text_field( $params['owner'] ) : '',
+			'repo_name' => isset( $params['repo_name'] ) ? sanitize_text_field( $params['repo_name'] ) : '',
+			'token'     => isset( $params['token'] ) ? trim( $params['token'] ) : '',
+			'metadata'  => isset( $params['metadata'] ) ? (array) $params['metadata'] : array(),
 		);
 
 		// If editing existing repo and token left blank, fetch decrypted existing token.
@@ -157,6 +213,9 @@ class Puck_Rest_API {
 
 	/**
 	 * Returns differential scan of local files vs baseline manifest.
+	 *
+	 * @param WP_REST_Request $request REST request with repo_id param.
+	 * @return WP_REST_Response
 	 */
 	public function api_get_diff( WP_REST_Request $request ) {
 		$repo_id = $request->get_param( 'repo_id' );
@@ -171,6 +230,9 @@ class Puck_Rest_API {
 
 	/**
 	 * Executes an outbound commit and push.
+	 *
+	 * @param WP_REST_Request $request REST request with repo_id, message, branch, force.
+	 * @return WP_REST_Response
 	 */
 	public function api_execute_push( WP_REST_Request $request ) {
 		$params  = $request->get_json_params();
@@ -193,6 +255,9 @@ class Puck_Rest_API {
 
 	/**
 	 * Executes an inbound pull/deploy.
+	 *
+	 * @param WP_REST_Request $request REST request with repo_id.
+	 * @return WP_REST_Response
 	 */
 	public function api_execute_pull( WP_REST_Request $request ) {
 		$params  = $request->get_json_params();
@@ -228,11 +293,20 @@ class Puck_Rest_API {
 			sprintf( 'Successfully deployed %s from remote.', $repo['slug'] )
 		);
 
-		return new WP_REST_Response( array( 'success' => true, 'message' => 'Successfully deployed!' ), 200 );
+		return new WP_REST_Response(
+			array(
+				'success' => true,
+				'message' => 'Successfully deployed!',
+			),
+			200
+		);
 	}
 
 	/**
 	 * Restores previous snapshot backup.
+	 *
+	 * @param WP_REST_Request $request REST request with repo_id.
+	 * @return WP_REST_Response
 	 */
 	public function api_execute_rollback( WP_REST_Request $request ) {
 		$params  = $request->get_json_params();
@@ -266,11 +340,20 @@ class Puck_Rest_API {
 			sprintf( 'Restored backup snapshot %s.', basename( $latest_backup ) )
 		);
 
-		return new WP_REST_Response( array( 'success' => true, 'message' => 'Rollback completed successfully.' ), 200 );
+		return new WP_REST_Response(
+			array(
+				'success' => true,
+				'message' => 'Rollback completed successfully.',
+			),
+			200
+		);
 	}
 
 	/**
 	 * Purges update transients.
+	 *
+	 * @param WP_REST_Request $request REST request (unused; route has no params).
+	 * @return WP_REST_Response
 	 */
 	public function api_purge_cache( WP_REST_Request $request ) {
 		$all = $this->registry->get_all();
@@ -280,11 +363,20 @@ class Puck_Rest_API {
 		delete_site_transient( 'update_themes' );
 		delete_site_transient( 'update_plugins' );
 
-		return new WP_REST_Response( array( 'success' => true, 'message' => 'Update transients purged.' ), 200 );
+		return new WP_REST_Response(
+			array(
+				'success' => true,
+				'message' => 'Update transients purged.',
+			),
+			200
+		);
 	}
 
 	/**
 	 * Saves or updates repository.
+	 *
+	 * @param WP_REST_Request $request REST request with repository fields.
+	 * @return WP_REST_Response
 	 */
 	public function api_save_repo( WP_REST_Request $request ) {
 		$data = $request->get_json_params();
@@ -300,11 +392,20 @@ class Puck_Rest_API {
 		// Flush transient for this repo.
 		delete_transient( 'puck_update_' . ( isset( $data['id'] ) ? $data['id'] : '' ) );
 
-		return new WP_REST_Response( array( 'success' => true, 'repo' => $this->registry->get( $data['id'] ) ), 200 );
+		return new WP_REST_Response(
+			array(
+				'success' => true,
+				'repo'    => $this->registry->get( $data['id'] ),
+			),
+			200
+		);
 	}
 
 	/**
 	 * Deletes repository.
+	 *
+	 * @param WP_REST_Request $request REST request with repo id.
+	 * @return WP_REST_Response
 	 */
 	public function api_delete_repo( WP_REST_Request $request ) {
 		$params  = $request->get_json_params();

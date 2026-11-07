@@ -10,6 +10,12 @@
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Writes append-only audit records for every push, pull, deploy, rollback,
+ * and webhook event handled by the plugin.
+ *
+ * @package Puck_Push_Pull
+ */
 class Puck_Audit_Logger {
 
 	/**
@@ -41,24 +47,29 @@ class Puck_Audit_Logger {
 	/**
 	 * Inserts a log record into the database.
 	 *
-	 * @param string      $repo_id Repository ID or slug.
-	 * @param string      $action Action performed.
-	 * @param string      $status Status result ('success', 'failed', 'skipped').
-	 * @param string      $message Human-readable summary.
-	 * @param string      $commit_sha Associated commit SHA if applicable.
-	 * @param array|null  $payload Additional metadata.
+	 * @param string     $repo_id Repository ID or slug.
+	 * @param string     $action Action performed.
+	 * @param string     $status Status result ('success', 'failed', 'skipped').
+	 * @param string     $message Human-readable summary.
+	 * @param string     $commit_sha Associated commit SHA if applicable.
+	 * @param array|null $payload Additional metadata.
+	 * @param string     $correlation_id Operation ID shared by related records (generated when empty).
+	 * @param float|null $duration Operation duration in seconds.
 	 * @return int|false Inserted ID or false.
 	 */
-	public static function log( $repo_id, $action, $status, $message, $commit_sha = '', $payload = null ) {
+	public static function log( $repo_id, $action, $status, $message, $commit_sha = '', $payload = null, $correlation_id = '', $duration = null ) {
 		global $wpdb;
 
 		$table = self::get_table_name();
+
+		$correlation_id = ! empty( $correlation_id ) ? sanitize_text_field( $correlation_id ) : self::new_correlation_id();
+		$duration       = null !== $duration ? (float) $duration : null;
 
 		// Sanitize sensitive values out of payload.
 		if ( is_array( $payload ) ) {
 			array_walk_recursive(
 				$payload,
-				function( &$value, $key ) {
+				static function ( &$value, $key ) {
 					if ( preg_match( '/(token|secret|password|key|authorization)/i', (string) $key ) ) {
 						$value = Puck_Secret_Vault::mask( (string) $value );
 					}
@@ -67,20 +78,46 @@ class Puck_Audit_Logger {
 		}
 
 		$data = array(
-			'repo_id'    => sanitize_key( $repo_id ),
-			'action'     => sanitize_text_field( $action ),
-			'status'     => sanitize_text_field( $status ),
-			'message'    => sanitize_textarea_field( $message ),
-			'commit_sha' => sanitize_text_field( $commit_sha ),
-			'payload'    => ! empty( $payload ) ? wp_json_encode( $payload ) : null,
-			'created_at' => current_time( 'mysql', true ),
+			'repo_id'        => sanitize_key( $repo_id ),
+			'action'         => sanitize_text_field( $action ),
+			'status'         => sanitize_text_field( $status ),
+			'message'        => sanitize_textarea_field( $message ),
+			'commit_sha'     => sanitize_text_field( $commit_sha ),
+			'payload'        => ! empty( $payload ) ? wp_json_encode( $payload ) : null,
+			'correlation_id' => $correlation_id,
+			'actor'          => get_current_user_id(),
+			'duration'       => $duration,
+			'created_at'     => current_time( 'mysql', true ),
 		);
 
-		$format = array( '%s', '%s', '%s', '%s', '%s', '%s', '%s' );
+		$format = array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%f', '%s' );
 
-		$result = $wpdb->insert( $table, $data, $format );
+		$result = $wpdb->insert( $table, $data, $format ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- audit records are append-only inserts into the plugin's own table; caching writes would be counterproductive.
 
 		return false !== $result ? $wpdb->insert_id : false;
+	}
+
+	/**
+	 * Generates a UUID v4 used to correlate related audit records.
+	 *
+	 * @return string
+	 */
+	public static function new_correlation_id() {
+		$bytes = random_bytes( 16 );
+
+		$bytes[6] = chr( ( ord( $bytes[6] ) & 0x0f ) | 0x40 );
+		$bytes[8] = chr( ( ord( $bytes[8] ) & 0x3f ) | 0x80 );
+
+		$hex = bin2hex( $bytes );
+
+		return sprintf(
+			'%s-%s-%s-%s-%s',
+			substr( $hex, 0, 8 ),
+			substr( $hex, 8, 4 ),
+			substr( $hex, 12, 4 ),
+			substr( $hex, 16, 4 ),
+			substr( $hex, 20, 12 )
+		);
 	}
 
 	/**
@@ -98,26 +135,30 @@ class Puck_Audit_Logger {
 
 		$where  = array( '1=1' );
 		$params = array();
+		$joiner = '';
 
 		if ( ! empty( $repo_id ) ) {
 			$where[]  = 'repo_id = %s';
 			$params[] = $repo_id;
+			$joiner   = ' AND';
 		}
 
 		if ( ! empty( $status ) ) {
-			$where[]  = 'status = %s';
+			// The leading joiner is empty for the first predicate, ' AND' afterwards.
+			$where[]  = $joiner . ' status = %s';
 			$params[] = $status;
 		}
 
-		$where_clause = implode( ' AND ', $where );
+		$where_clause = implode( ' ', $where );
 		$limit        = max( 1, min( 200, (int) $limit ) );
 
-		if ( ! empty( $params ) ) {
-			$query = $wpdb->prepare( "SELECT * FROM {$table} WHERE {$where_clause} ORDER BY created_at DESC LIMIT %d", array_merge( $params, array( $limit ) ) );
-		} else {
-			$query = $wpdb->prepare( "SELECT * FROM {$table} ORDER BY created_at DESC LIMIT %d", $limit );
-		}
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $table comes from $wpdb->prefix; $where_clause is assembled only from literal predicates.
+		$query = $wpdb->prepare(
+			"SELECT * FROM {$table} WHERE {$where_clause} ORDER BY created_at DESC LIMIT %d",
+			array_merge( $params, array( $limit ) )
+		);
 
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- reads from the plugin's own table with a fully prepared statement.
 		$results = $wpdb->get_results( $query, ARRAY_A );
 		return is_array( $results ) ? $results : array();
 	}
@@ -133,6 +174,7 @@ class Puck_Audit_Logger {
 		$table = self::get_table_name();
 		$date  = gmdate( 'Y-m-d H:i:s', time() - ( $days * DAY_IN_SECONDS ) );
 
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- retention purge on the plugin's own table; prepared statement.
 		return (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE created_at < %s", $date ) );
 	}
 }

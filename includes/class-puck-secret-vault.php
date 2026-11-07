@@ -11,6 +11,12 @@
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Encrypts provider credentials at rest using AES-256-GCM with an
+ * AES-256-CBC + HMAC fallback for hosts without GCM support.
+ *
+ * @package Puck_Push_Pull
+ */
 class Puck_Secret_Vault {
 
 	/**
@@ -40,8 +46,8 @@ class Puck_Secret_Vault {
 	 */
 	private static function derive_key() {
 		$seed = ( defined( 'AUTH_KEY' ) ? AUTH_KEY : '' ) .
-		        ( defined( 'SECURE_AUTH_KEY' ) ? SECURE_AUTH_KEY : '' ) .
-		        ( defined( 'LOGGED_IN_KEY' ) ? LOGGED_IN_KEY : '' );
+			( defined( 'SECURE_AUTH_KEY' ) ? SECURE_AUTH_KEY : '' ) .
+			( defined( 'LOGGED_IN_KEY' ) ? LOGGED_IN_KEY : '' );
 
 		$salt = defined( 'LOGGED_IN_SALT' ) ? LOGGED_IN_SALT : 'puck-push-pull-default-salt';
 
@@ -68,19 +74,27 @@ class Puck_Secret_Vault {
 				$raw = openssl_encrypt( $plaintext, self::CIPHER_GCM, $key, OPENSSL_RAW_DATA, $iv, $tag, '', self::TAG_LEN );
 
 				if ( false !== $raw ) {
+					// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- base64 is the wire encoding of the stored payload format, not obfuscation.
 					return 'GCM:' . base64_encode( $iv . $tag . $raw );
 				}
 			} catch ( Exception $e ) {
-				// Fallback to CBC.
+				// GCM encryption failed (e.g. weak IV entropy) — fall through to the CBC fallback below, which is authenticated by HMAC.
 			}
 		}
 
 		// Fallback: AES-256-CBC with HMAC-SHA256 Encrypt-then-MAC.
-		$iv_len = openssl_cipher_iv_length( self::CIPHER_CBC );
+		$iv_len = (int) openssl_cipher_iv_length( self::CIPHER_CBC );
 		$iv     = openssl_random_pseudo_bytes( $iv_len );
-		$raw    = openssl_encrypt( $plaintext, self::CIPHER_CBC, $key, OPENSSL_RAW_DATA, $iv );
-		$mac    = hash_hmac( 'sha256', $iv . $raw, $key, true );
+		if ( false === $iv ) {
+			return '';
+		}
+		$raw = openssl_encrypt( $plaintext, self::CIPHER_CBC, $key, OPENSSL_RAW_DATA, $iv );
+		if ( false === $raw ) {
+			return '';
+		}
+		$mac = hash_hmac( 'sha256', $iv . $raw, $key, true );
 
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- base64 is the wire encoding of the stored payload format, not obfuscation.
 		return 'CBC:' . base64_encode( $iv . $mac . $raw );
 	}
 
@@ -100,7 +114,8 @@ class Puck_Secret_Vault {
 		// Check GCM format.
 		if ( 0 === strpos( $payload, 'GCM:' ) ) {
 			$encoded = substr( $payload, 4 );
-			$raw     = base64_decode( $encoded, true );
+			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- reverses the base64 wire encoding produced by encrypt(); strict mode rejects malformed payloads.
+			$raw = base64_decode( $encoded, true );
 
 			if ( false === $raw || strlen( $raw ) <= ( self::IV_LEN + self::TAG_LEN ) ) {
 				return '';
@@ -117,8 +132,9 @@ class Puck_Secret_Vault {
 		// Check CBC fallback format.
 		if ( 0 === strpos( $payload, 'CBC:' ) ) {
 			$encoded = substr( $payload, 4 );
-			$raw     = base64_decode( $encoded, true );
-			$iv_len  = openssl_cipher_iv_length( self::CIPHER_CBC );
+			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- reverses the base64 wire encoding produced by encrypt(); strict mode rejects malformed payloads.
+			$raw    = base64_decode( $encoded, true );
+			$iv_len = (int) openssl_cipher_iv_length( self::CIPHER_CBC );
 
 			if ( false === $raw || strlen( $raw ) <= ( $iv_len + 32 ) ) {
 				return '';

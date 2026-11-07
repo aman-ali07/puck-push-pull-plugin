@@ -11,6 +11,11 @@
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Webhook intake: verifies provider signatures and dispatches auto-deploys.
+ *
+ * @package Puck_Push_Pull
+ */
 class Puck_Webhook_Controller {
 
 	/**
@@ -27,6 +32,12 @@ class Puck_Webhook_Controller {
 	 */
 	protected $upgrader;
 
+	/**
+	 * Constructor.
+	 *
+	 * @param Puck_Repository_Registry $registry Repository registry.
+	 * @param Puck_Silent_Upgrader     $upgrader Silent upgrader.
+	 */
 	public function __construct( Puck_Repository_Registry $registry, Puck_Silent_Upgrader $upgrader ) {
 		$this->registry = $registry;
 		$this->upgrader = $upgrader;
@@ -34,6 +45,8 @@ class Puck_Webhook_Controller {
 
 	/**
 	 * Registers REST routes.
+	 *
+	 * @return void
 	 */
 	public function register_routes() {
 		register_rest_route(
@@ -50,7 +63,7 @@ class Puck_Webhook_Controller {
 	/**
 	 * Webhook dispatch callback.
 	 *
-	 * @param WP_REST_Request $request
+	 * @param WP_REST_Request $request Incoming webhook request.
 	 * @return WP_REST_Response
 	 */
 	public function handle_incoming_webhook( WP_REST_Request $request ) {
@@ -94,7 +107,7 @@ class Puck_Webhook_Controller {
 			$payload = array();
 		}
 
-		$parsed = $provider->parse_webhook_payload( $payload );
+		$parsed        = $provider->parse_webhook_payload( $payload );
 		$target_branch = ! empty( $repo['branch'] ) ? $repo['branch'] : 'main';
 
 		if ( ! empty( $parsed['branch'] ) && $parsed['branch'] !== $target_branch ) {

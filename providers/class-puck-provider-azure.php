@@ -12,16 +12,37 @@
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Azure DevOps Repos driver using PAT Basic authentication.
+ *
+ * @package Puck_Push_Pull
+ */
 class Puck_Provider_Azure extends Puck_Abstract_Provider {
 
+	/**
+	 * Unique provider identifier.
+	 *
+	 * @return string
+	 */
 	public function get_id() {
 		return 'azure';
 	}
 
+	/**
+	 * Human-readable provider name.
+	 *
+	 * @return string
+	 */
 	public function get_name() {
 		return 'Azure DevOps Repos';
 	}
 
+	/**
+	 * Resolves API base URL.
+	 *
+	 * @param array $config Repository config.
+	 * @return string
+	 */
 	protected function get_api_base( array $config ) {
 		$org     = ! empty( $config['owner'] ) ? $config['owner'] : '';
 		$project = ! empty( $config['metadata']['project'] ) ? $config['metadata']['project'] : $org;
@@ -30,6 +51,12 @@ class Puck_Provider_Azure extends Puck_Abstract_Provider {
 		return "https://dev.azure.com/{$org}/{$project}/_apis/git/repositories/{$repo}";
 	}
 
+	/**
+	 * Generates auth headers.
+	 *
+	 * @param array $config Repository config.
+	 * @return array
+	 */
 	protected function get_auth_headers( array $config ) {
 		$token = isset( $config['token'] ) ? $config['token'] : '';
 		if ( empty( $token ) && ! empty( $config['encrypted_token'] ) ) {
@@ -42,12 +69,19 @@ class Puck_Provider_Azure extends Puck_Abstract_Provider {
 
 		if ( ! empty( $token ) ) {
 			// Azure PAT uses empty username with colon prefix.
+			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Azure DevOps Basic auth requires base64(":PAT").
 			$headers['Authorization'] = 'Basic ' . base64_encode( ':' . $token );
 		}
 
 		return $headers;
 	}
 
+	/**
+	 * Tests connection to repository.
+	 *
+	 * @param array $config Repository config.
+	 * @return array Array with 'success', 'message', and optional 'repo_info'.
+	 */
 	public function test_connection( array $config ) {
 		$url      = $this->get_api_base( $config ) . '?api-version=7.0';
 		$response = $this->http_get( $url, $this->get_auth_headers( $config ) );
@@ -69,6 +103,13 @@ class Puck_Provider_Azure extends Puck_Abstract_Provider {
 		);
 	}
 
+	/**
+	 * Fetches latest commit on branch.
+	 *
+	 * @param array  $config Repository config.
+	 * @param string $branch Branch name.
+	 * @return array|WP_Error Array with 'sha', 'message', 'author', 'timestamp' or WP_Error.
+	 */
 	public function get_branch_commit( array $config, string $branch = 'main' ) {
 		$url      = $this->get_api_base( $config ) . '/refs?filter=heads/' . rawurlencode( $branch ) . '&api-version=7.0';
 		$response = $this->http_get( $url, $this->get_auth_headers( $config ) );
@@ -92,6 +133,12 @@ class Puck_Provider_Azure extends Puck_Abstract_Provider {
 		);
 	}
 
+	/**
+	 * Fetches latest tag.
+	 *
+	 * @param array $config Repository config.
+	 * @return array|WP_Error Array with 'tag_name', 'name', 'zipball_url', 'body' or WP_Error.
+	 */
 	public function get_latest_release( array $config ) {
 		$url      = $this->get_api_base( $config ) . '/refs?filter=tags&api-version=7.0';
 		$response = $this->http_get( $url, $this->get_auth_headers( $config ) );
@@ -104,7 +151,7 @@ class Puck_Provider_Azure extends Puck_Abstract_Provider {
 			return new WP_Error( 'puck_azure_no_tags', 'No release tags found.' );
 		}
 
-		$tag = end( $response['value'] );
+		$tag      = end( $response['value'] );
 		$tag_name = preg_replace( '#^refs/tags/#', '', $tag['name'] );
 
 		return array(
@@ -116,6 +163,14 @@ class Puck_Provider_Azure extends Puck_Abstract_Provider {
 		);
 	}
 
+	/**
+	 * Retrieves raw file content.
+	 *
+	 * @param array  $config Repository config.
+	 * @param string $file_path Path relative to repo root.
+	 * @param string $branch Target branch.
+	 * @return string|WP_Error
+	 */
 	public function get_file_content( array $config, string $file_path, string $branch = 'main' ) {
 		$url      = $this->get_api_base( $config ) . '/items?path=' . rawurlencode( '/' . ltrim( $file_path, '/' ) ) . '&versionDescriptor.version=' . rawurlencode( $branch ) . '&$format=octetStream&api-version=7.0';
 		$response = $this->http_get( $url, $this->get_auth_headers( $config ) );
@@ -127,6 +182,13 @@ class Puck_Provider_Azure extends Puck_Abstract_Provider {
 		return isset( $response['raw'] ) ? $response['raw'] : ( is_string( $response ) ? $response : '' );
 	}
 
+	/**
+	 * Returns archive download URL.
+	 *
+	 * @param array  $config Repository config.
+	 * @param string $ref Branch name or release tag.
+	 * @return array|WP_Error Array with 'url' and 'headers'.
+	 */
 	public function get_archive_package( array $config, string $ref = 'main' ) {
 		$url = $this->get_api_base( $config ) . '/items?scopePath=/&recursionLevel=full&format=zip&versionDescriptor.version=' . rawurlencode( $ref ) . '&api-version=7.0';
 
@@ -136,6 +198,14 @@ class Puck_Provider_Azure extends Puck_Abstract_Provider {
 		);
 	}
 
+	/**
+	 * Filters HTTP args for archive downloads.
+	 *
+	 * @param array  $args Request arguments.
+	 * @param string $url Target download URL.
+	 * @param array  $config Repository config.
+	 * @return array Filtered args.
+	 */
 	public function filter_http_args( array $args, string $url, array $config ) {
 		if ( false !== strpos( $url, 'dev.azure.com' ) ) {
 			$headers         = $this->get_auth_headers( $config );
@@ -144,10 +214,18 @@ class Puck_Provider_Azure extends Puck_Abstract_Provider {
 		return $args;
 	}
 
+	/**
+	 * Verifies incoming Azure DevOps webhook (Basic auth token or shared secret).
+	 *
+	 * @param WP_REST_Request $request Incoming REST request.
+	 * @param string          $secret Webhook secret key.
+	 * @return bool
+	 */
 	public function verify_webhook_signature( WP_REST_Request $request, string $secret ) {
 		$auth_header = $request->get_header( 'authorization' );
 		if ( ! empty( $auth_header ) ) {
 			$token = preg_replace( '#^Basic\s+#i', '', $auth_header );
+			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Azure signs webhooks with Basic base64(":secret"); comparing in the same encoding.
 			if ( hash_equals( base64_encode( ':' . $secret ), $token ) ) {
 				return true;
 			}
@@ -161,6 +239,12 @@ class Puck_Provider_Azure extends Puck_Abstract_Provider {
 		return false;
 	}
 
+	/**
+	 * Normalizes Azure DevOps webhook payload.
+	 *
+	 * @param array $payload Raw JSON webhook payload.
+	 * @return array Array with 'ref', 'branch', 'after_sha', 'pusher_name', 'commits'.
+	 */
 	public function parse_webhook_payload( array $payload ) {
 		$ref    = isset( $payload['resource']['refUpdates'][0]['name'] ) ? $payload['resource']['refUpdates'][0]['name'] : '';
 		$branch = preg_replace( '#^refs/heads/#', '', $ref );
@@ -175,6 +259,15 @@ class Puck_Provider_Azure extends Puck_Abstract_Provider {
 		);
 	}
 
+	/**
+	 * Commits files atomically via the Azure DevOps Pushes API.
+	 *
+	 * @param array  $config Repository config.
+	 * @param array  $files Array of changes: ['path' => string, 'content' => string, 'action' => 'update'|'create'|'delete'].
+	 * @param string $message Commit message.
+	 * @param string $branch Target branch.
+	 * @return array|WP_Error Array with 'new_commit_sha' or WP_Error.
+	 */
 	public function push_commit( array $config, array $files, string $message, string $branch = 'main' ) {
 		$url     = $this->get_api_base( $config ) . '/pushes?api-version=7.0';
 		$headers = $this->get_auth_headers( $config );

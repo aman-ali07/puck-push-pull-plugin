@@ -10,6 +10,12 @@
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Shared base for provider drivers with common HTTP, SSL, and rate-limit
+ * handling.
+ *
+ * @package Puck_Push_Pull
+ */
 abstract class Puck_Abstract_Provider implements Puck_Git_Provider_Interface {
 
 	/**
@@ -121,21 +127,26 @@ abstract class Puck_Abstract_Provider implements Puck_Git_Provider_Interface {
 			if ( ! empty( $decoded['message'] ) ) {
 				$error_message = $decoded['message'];
 			} elseif ( ! empty( $decoded['error'] ) ) {
-				$error_message = is_string( $decoded['error'] ) ? $decoded['error'] : wp_json_encode( $decoded['error'] );
+				$error_message = is_string( $decoded['error'] ) ? $decoded['error'] : (string) wp_json_encode( $decoded['error'] );
 			}
 		}
 
-		return new WP_Error( 'puck_http_' . $code, $error_message, array(
-			'status'  => $code,
-			'url'     => $url,
-			'headers' => $headers,
-		) );
+		return new WP_Error(
+			'puck_http_' . $code,
+			$error_message,
+			array(
+				'status'  => $code,
+				'url'     => $url,
+				'headers' => $headers,
+			)
+		);
 	}
 
 	/**
 	 * Inspects rate limit headers and stores in transient if close to depletion.
 	 *
 	 * @param array $headers Response headers.
+	 * @return void
 	 */
 	protected function record_rate_limits( $headers ) {
 		$remaining = null;
@@ -152,10 +163,14 @@ abstract class Puck_Abstract_Provider implements Puck_Git_Provider_Interface {
 		}
 
 		if ( null !== $remaining && $remaining < 10 ) {
-			set_transient( 'puck_rate_warning_' . $this->get_id(), array(
-				'remaining' => $remaining,
-				'reset_at'  => $reset,
-			), 300 );
+			set_transient(
+				'puck_rate_warning_' . $this->get_id(),
+				array(
+					'remaining' => $remaining,
+					'reset_at'  => $reset,
+				),
+				300
+			);
 		}
 	}
 }

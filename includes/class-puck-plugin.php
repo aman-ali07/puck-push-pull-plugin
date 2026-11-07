@@ -10,6 +10,11 @@
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Main Plugin Container & Lifecycle Manager.
+ *
+ * @package Puck_Push_Pull
+ */
 final class Puck_Plugin {
 
 	/**
@@ -112,19 +117,21 @@ final class Puck_Plugin {
 
 	/**
 	 * Boots all subsystems and registers hooks.
+	 *
+	 * @return void
 	 */
 	private function boot() {
 		// Initialize Core Services.
-		$this->registry          = new Puck_Repository_Registry();
-		$this->scanner           = new Puck_Manifest_Scanner();
-		$this->backup_manager    = new Puck_Backup_Manager();
-		$this->folder_normalizer = new Puck_Folder_Normalizer( $this->registry );
-		$this->silent_upgrader   = new Puck_Silent_Upgrader( $this->registry, $this->backup_manager );
-		$this->update_manager    = new Puck_Update_Manager( $this->registry );
-		$this->push_manager      = new Puck_Push_Manager( $this->registry, $this->scanner );
-		$this->webhook_controller= new Puck_Webhook_Controller( $this->registry, $this->silent_upgrader );
-		$this->rest_api          = new Puck_Rest_API( $this->registry, $this->push_manager, $this->silent_upgrader, $this->backup_manager );
-		$this->admin             = new Puck_Admin( $this->registry, $this->push_manager, $this->update_manager );
+		$this->registry           = new Puck_Repository_Registry();
+		$this->scanner            = new Puck_Manifest_Scanner();
+		$this->backup_manager     = new Puck_Backup_Manager();
+		$this->folder_normalizer  = new Puck_Folder_Normalizer( $this->registry );
+		$this->silent_upgrader    = new Puck_Silent_Upgrader( $this->registry, $this->backup_manager );
+		$this->update_manager     = new Puck_Update_Manager( $this->registry );
+		$this->push_manager       = new Puck_Push_Manager( $this->registry, $this->scanner );
+		$this->webhook_controller = new Puck_Webhook_Controller( $this->registry, $this->silent_upgrader );
+		$this->rest_api           = new Puck_Rest_API( $this->registry, $this->push_manager, $this->silent_upgrader, $this->backup_manager );
+		$this->admin              = new Puck_Admin( $this->registry, $this->push_manager, $this->update_manager );
 
 		// Register Provider Drivers.
 		$this->register_providers();
@@ -143,6 +150,8 @@ final class Puck_Plugin {
 
 	/**
 	 * Registers provider instances into the driver SPI registry.
+	 *
+	 * @return void
 	 */
 	protected function register_providers() {
 		$drivers = array(

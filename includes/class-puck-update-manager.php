@@ -12,6 +12,12 @@
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Checks pinned remote revisions against installed versions and drives the
+ * native WordPress update flow.
+ *
+ * @package Puck_Push_Pull
+ */
 class Puck_Update_Manager {
 
 	/**
@@ -21,6 +27,11 @@ class Puck_Update_Manager {
 	 */
 	protected $registry;
 
+	/**
+	 * Constructor.
+	 *
+	 * @param Puck_Repository_Registry $registry Repository registry.
+	 */
 	public function __construct( Puck_Repository_Registry $registry ) {
 		$this->registry = $registry;
 	}
@@ -52,6 +63,8 @@ class Puck_Update_Manager {
 
 	/**
 	 * Registers custom update notices under plugin rows in wp-admin/plugins.php.
+	 *
+	 * @return void
 	 */
 	public function register_plugin_row_notices() {
 		$plugins = $this->registry->get_by_type( 'plugin' );
@@ -66,8 +79,9 @@ class Puck_Update_Manager {
 	/**
 	 * Renders custom Git branch update message on the plugins.php table row.
 	 *
-	 * @param array  $plugin_data
-	 * @param object $response
+	 * @param array  $plugin_data Plugin metadata (unused).
+	 * @param object $response    Update response object.
+	 * @return void
 	 */
 	public function render_plugin_update_notice( $plugin_data, $response ) {
 		$repo = $this->registry->get_by_slug( dirname( $response->plugin ), 'plugin' );
@@ -78,7 +92,7 @@ class Puck_Update_Manager {
 			return;
 		}
 
-		$branch = ! empty( $repo['branch'] ) ? $repo['branch'] : 'main';
+		$branch     = ! empty( $repo['branch'] ) ? $repo['branch'] : 'main';
 		$deploy_url = wp_nonce_url(
 			admin_url( 'admin.php?page=puck-push-pull&action=deploy&repo=' . $repo['id'] ),
 			'puck_deploy_' . $repo['id']
@@ -87,7 +101,7 @@ class Puck_Update_Manager {
 		echo '<br/><span style="display:inline-flex; align-items:center; gap:6px; color:#059669; font-weight:600; margin-top:4px;">';
 		echo '<span class="dashicons dashicons-randomize" style="font-size:16px;width:16px;height:16px;"></span> ';
 		printf(
-			/* translators: 1: Git branch name, 2: Deploy URL */
+			/* translators: 1: Git branch name */
 			esc_html__( 'Git Synchronized via Puck Push & Pull (Branch: %1$s).', 'puck-push-pull' ),
 			'<code>' . esc_html( $branch ) . '</code>'
 		);
@@ -97,7 +111,7 @@ class Puck_Update_Manager {
 	/**
 	 * Filters theme update transients.
 	 *
-	 * @param object $transient
+	 * @param object $transient Theme update transient.
 	 * @return object
 	 */
 	public function filter_theme_transient( $transient ) {
@@ -124,7 +138,7 @@ class Puck_Update_Manager {
 				if ( isset( $transient->response[ $repo['slug'] ] ) ) {
 					unset( $transient->response[ $repo['slug'] ] );
 				}
-				$current_version = $this->detect_installed_version( $repo );
+				$current_version                       = $this->detect_installed_version( $repo );
 				$transient->no_update[ $repo['slug'] ] = array(
 					'theme'        => $repo['slug'],
 					'new_version'  => $current_version,
@@ -142,7 +156,7 @@ class Puck_Update_Manager {
 	/**
 	 * Filters plugin update transients.
 	 *
-	 * @param object $transient
+	 * @param object $transient Plugin update transient.
 	 * @return object
 	 */
 	public function filter_plugin_transient( $transient ) {
@@ -317,7 +331,7 @@ class Puck_Update_Manager {
 			if ( ! is_wp_error( $commit ) && ! empty( $commit['sha'] ) ) {
 				if ( $commit['sha'] !== $installed_sha ) {
 					// Synthetic Micro-Timestamp SemVer Algorithm:
-					$timestamp = ! empty( $commit['timestamp'] ) ? $commit['timestamp'] : time();
+					$timestamp         = ! empty( $commit['timestamp'] ) ? $commit['timestamp'] : time();
 					$synthetic_version = $current_version . '.git.' . gmdate( 'Ymd.Hi', $timestamp );
 
 					$archive = $provider->get_archive_package( $repo, $commit['sha'] );
@@ -339,7 +353,7 @@ class Puck_Update_Manager {
 	/**
 	 * Detects installed version from style.css or plugin header.
 	 *
-	 * @param array $repo
+	 * @param array $repo Repository config.
 	 * @return string
 	 */
 	public function detect_installed_version( array $repo ) {
@@ -371,7 +385,7 @@ class Puck_Update_Manager {
 	/**
 	 * Detects currently installed commit SHA.
 	 *
-	 * @param array $repo
+	 * @param array $repo Repository config.
 	 * @return string
 	 */
 	public function detect_installed_commit( array $repo ) {
@@ -384,6 +398,7 @@ class Puck_Update_Manager {
 		// Check .gitcommit stamp file.
 		$stamp = trailingslashit( $dir ) . '.gitcommit';
 		if ( file_exists( $stamp ) ) {
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- reads a local stamp file; wp_remote_get() is for remote URLs only.
 			$sha = trim( (string) file_get_contents( $stamp ) );
 			if ( ! empty( $sha ) ) {
 				return $sha;
@@ -393,11 +408,13 @@ class Puck_Update_Manager {
 		// Check local .git/HEAD if cloned.
 		$head = trailingslashit( $dir ) . '.git/HEAD';
 		if ( file_exists( $head ) ) {
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- reads the local .git pointer file; wp_remote_get() is for remote URLs only.
 			$content = trim( (string) file_get_contents( $head ) );
 			if ( 0 === strpos( $content, 'ref:' ) ) {
 				$ref_rel  = trim( substr( $content, 4 ) );
 				$ref_path = trailingslashit( $dir ) . '.git/' . $ref_rel;
 				if ( file_exists( $ref_path ) ) {
+					// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- reads the local .git ref file; wp_remote_get() is for remote URLs only.
 					return trim( (string) file_get_contents( $ref_path ) );
 				}
 			} elseif ( preg_match( '/^[0-9a-f]{40}$/i', $content ) ) {
@@ -430,8 +447,9 @@ class Puck_Update_Manager {
 	/**
 	 * Flushes transients when an upgrader finishes.
 	 *
-	 * @param WP_Upgrader $upgrader
-	 * @param array       $hook_extra
+	 * @param WP_Upgrader $upgrader  Upgrader instance (unused; signature-mandated by the hook).
+	 * @param array       $hook_extra Hook metadata (unused; signature-mandated by the hook).
+	 * @return void
 	 */
 	public function on_upgrade_complete( $upgrader, array $hook_extra ) {
 		$all = $this->registry->get_all();

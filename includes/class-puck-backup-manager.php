@@ -11,6 +11,11 @@
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Creates and prunes pre-deployment backup snapshots.
+ *
+ * @package Puck_Push_Pull
+ */
 class Puck_Backup_Manager {
 
 	/**
@@ -32,7 +37,9 @@ class Puck_Backup_Manager {
 			wp_mkdir_p( $dir );
 
 			// Write protective .htaccess and index.php.
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- writes two static guard files during one-time directory bootstrap; direct writes keep this dependency-free and fail identically to wp_mkdir_p().
 			file_put_contents( $dir . '/.htaccess', "Deny from all\n" );
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- same one-time guard-file bootstrap as above.
 			file_put_contents( $dir . '/index.php', "<?php // Silence\n" );
 		}
 		return $dir;
@@ -65,7 +72,7 @@ class Puck_Backup_Manager {
 		}
 
 		$source_dir = untrailingslashit( wp_normalize_path( $source_dir ) );
-		$files = new RecursiveIteratorIterator(
+		$files      = new RecursiveIteratorIterator(
 			new RecursiveDirectoryIterator( $source_dir, RecursiveDirectoryIterator::SKIP_DOTS ),
 			RecursiveIteratorIterator::SELF_FIRST
 		);
@@ -129,6 +136,7 @@ class Puck_Backup_Manager {
 	 *
 	 * @param string $slug Entity slug.
 	 * @param int    $keep Count to preserve.
+	 * @return void
 	 */
 	public function prune_backups( $slug, $keep = 3 ) {
 		$backup_dir = $this->get_backup_dir();
@@ -138,13 +146,15 @@ class Puck_Backup_Manager {
 			rsort( $files );
 			$to_delete = array_slice( $files, $keep );
 			foreach ( $to_delete as $old_file ) {
-				@unlink( $old_file );
+				wp_delete_file( $old_file );
 			}
 		}
 	}
 
 	/**
 	 * Fatal error shutdown hook detecting post-upgrade crashes.
+	 *
+	 * @return void
 	 */
 	public static function shutdown_rollback_guard() {
 		if ( empty( self::$active_upgrade ) ) {
@@ -154,7 +164,7 @@ class Puck_Backup_Manager {
 		$error = error_get_last();
 		if ( ! empty( $error ) && in_array( $error['type'], array( E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR ), true ) ) {
 			// Check if error originated from the upgraded theme or plugin directory.
-			$upgrade   = self::$active_upgrade;
+			$upgrade    = self::$active_upgrade;
 			$error_file = wp_normalize_path( $error['file'] );
 
 			if ( false !== strpos( $error_file, $upgrade['slug'] ) ) {

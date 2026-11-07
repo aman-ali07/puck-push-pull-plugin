@@ -11,6 +11,12 @@
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Scans entity folders against the stored SHA-256 manifest baseline and
+ * computes the local↔remote delta.
+ *
+ * @package Puck_Push_Pull
+ */
 class Puck_Manifest_Scanner {
 
 	/**
@@ -45,9 +51,9 @@ class Puck_Manifest_Scanner {
 			return array();
 		}
 
-		$files_map    = array();
+		$files_map     = array();
 		$custom_ignore = $this->load_gitignore( $root_dir );
-		$all_ignores  = array_merge( $this->default_ignores, $custom_ignore );
+		$all_ignores   = array_merge( $this->default_ignores, $custom_ignore );
 
 		$iterator = new RecursiveIteratorIterator(
 			new RecursiveDirectoryIterator( $root_dir, RecursiveDirectoryIterator::SKIP_DOTS ),
@@ -68,7 +74,8 @@ class Puck_Manifest_Scanner {
 				if ( $item->getSize() > 15 * 1024 * 1024 ) {
 					$files_map[ $relative_path ] = 'LARGE_FILE:' . $item->getSize();
 				} else {
-					$files_map[ $relative_path ] = hash_file( 'sha256', $path );
+					$hash                        = hash_file( 'sha256', $path );
+					$files_map[ $relative_path ] = false !== $hash ? $hash : 'HASH_ERROR';
 				}
 			}
 		}
@@ -80,7 +87,7 @@ class Puck_Manifest_Scanner {
 	/**
 	 * Loads rules from .gitignore in root if present.
 	 *
-	 * @param string $root_dir
+	 * @param string $root_dir Absolute path to target directory.
 	 * @return array
 	 */
 	protected function load_gitignore( $root_dir ) {
@@ -89,6 +96,7 @@ class Puck_Manifest_Scanner {
 			return array();
 		}
 
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_read_file -- reads a local .gitignore file; wp_remote_get() is for remote URLs only.
 		$lines = file( $gitignore_file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES );
 		if ( ! is_array( $lines ) ) {
 			return array();
@@ -172,21 +180,45 @@ class Puck_Manifest_Scanner {
 	}
 
 	/**
+	 * Returns the subset of paths whose manifest entry exceeded the hashing
+	 * threshold.
+	 *
+	 * Oversized files are recorded as `LARGE_FILE:<size>` rather than hashed,
+	 * and the push path must never read them into memory.
+	 *
+	 * @param array $tree  Current manifest tree.
+	 * @param array $paths Paths to check.
+	 * @return array Oversized paths.
+	 */
+	public function find_oversized_files( array $tree, array $paths ) {
+		$oversized = array();
+
+		foreach ( $paths as $path ) {
+			if ( isset( $tree[ $path ] ) && 0 === strpos( (string) $tree[ $path ], 'LARGE_FILE:' ) ) {
+				$oversized[] = $path;
+			}
+		}
+
+		return $oversized;
+	}
+
+	/**
 	 * Saves or updates baseline manifest in database.
 	 *
-	 * @param string $repo_id
-	 * @param string $commit_sha
-	 * @param array  $files_map
+	 * @param string $repo_id    Repository ID.
+	 * @param string $commit_sha Commit SHA recorded alongside the tree.
+	 * @param array  $files_map  Map of relative paths to SHA-256 hashes.
 	 * @return bool
 	 */
 	public function save_manifest( $repo_id, $commit_sha, array $files_map ) {
 		global $wpdb;
 		$table = $wpdb->prefix . 'puck_manifests';
 
-		$json_tree      = wp_json_encode( $files_map );
-		$manifest_hash  = hash( 'sha256', $json_tree );
-		$now            = current_time( 'mysql', true );
+		$json_tree     = (string) wp_json_encode( $files_map );
+		$manifest_hash = hash( 'sha256', $json_tree );
+		$now           = current_time( 'mysql', true );
 
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name is derived from $wpdb->prefix and cannot be a placeholder.
 		$query = $wpdb->prepare(
 			"INSERT INTO {$table} (repo_id, commit_sha, manifest_hash, file_tree, updated_at)
 			 VALUES (%s, %s, %s, %s, %s)
@@ -198,19 +230,21 @@ class Puck_Manifest_Scanner {
 			$now
 		);
 
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- upsert into the plugin's own table; prepared statement, values fully escaped by $wpdb->prepare().
 		return false !== $wpdb->query( $query );
 	}
 
 	/**
 	 * Loads baseline manifest from database.
 	 *
-	 * @param string $repo_id
-	 * @return array
+	 * @param string $repo_id Repository ID.
+	 * @return array Map of relative paths to SHA-256 hashes (empty when no manifest).
 	 */
 	public function get_manifest( $repo_id ) {
 		global $wpdb;
 		$table = $wpdb->prefix . 'puck_manifests';
 
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- reads the plugin's own manifest cache table; manifest freshness is enforced by the SHA check, not the cache.
 		$row = $wpdb->get_row( $wpdb->prepare( "SELECT file_tree FROM {$table} WHERE repo_id = %s", $repo_id ), ARRAY_A );
 		if ( ! empty( $row['file_tree'] ) ) {
 			$data = json_decode( $row['file_tree'], true );

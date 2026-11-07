@@ -1,8 +1,6 @@
 # Puck Push & Pull
 
-**Puck Push & Pull** is an enterprise-grade multi-platform bidirectional Git synchronization engine for WordPress. Push and deploy themes and plugins across GitHub, GitLab, Bitbucket, Gitea, Azure DevOps, and AWS CodeCommit with zero command-line dependency.
-
-Designed with the **Romeo Redirect Manager** & **Juliet Just Masks** aesthetic (Poppins typography, 52px rounded inputs, black focus rings, lifted action cards, and emerald toggle switches).
+**Puck Push & Pull** is an enterprise-grade, multi-platform bidirectional Git synchronization engine for WordPress. Push and deploy themes and plugins across GitHub, GitLab, Bitbucket, Gitea, Azure DevOps, and AWS CodeCommit with zero command-line dependency on the production server.
 
 ---
 
@@ -15,48 +13,150 @@ Designed with the **Romeo Redirect Manager** & **Juliet Just Masks** aesthetic (
 5. **Codeberg.org**
 6. **Microsoft Azure DevOps Repos**
 7. **Amazon Web Services (AWS) CodeCommit**
-8. **Generic Git CLI via SSH / Shell** (Fallback when `proc_open` is permitted)
+8. **Generic Git CLI via SSH / Shell** (fallback when `proc_open` is permitted)
 
 ---
 
 ## Core Capabilities
 
-- **Bidirectional Synchronization**:
-  - **Inbound (Pull / Deploy)**: Automatic continuous deployment triggered via Webhooks or core update transients with Synthetic Micro-Timestamp SemVer.
-  - **Outbound (Push / Commit)**: Differential SHA-256 manifest scanner detecting additions, modifications, and deletions, committed via provider Git Data APIs.
-- **AES-256-GCM Cryptographic Vault**: Personal Access Tokens and App Passwords encrypted at rest using keys derived from WordPress salts.
-- **Safety First**: Pre-upgrade zip snapshot backups with automated fatal-error rollback guard on shutdown.
-- **Folder Normalization**: Automatically resolves provider archive folder names (`repo-main-91fc8ac`) to match target theme/plugin slugs.
-- **WP-CLI Suite**: Complete `wp puck` CLI commands for headless CI/CD automation.
+- **Bidirectional Synchronization**
+  - **Inbound (Pull / Deploy)**: Automatic continuous deployment triggered via Webhooks or core update transients, with pinned revisions for reproducible installs.
+  - **Outbound (Push / Commit)**: Differential SHA-256 manifest scanner detecting additions, modifications, and deletions; committed via the provider's Git Data API or native Git CLI.
+- **AES-256-GCM Cryptographic Vault**: Personal Access Tokens and App Passwords encrypted at rest using keys derived from WordPress salts; HMAC-SHA256 webhook signature verification.
+- **Safety First**: Fail-closed pre-upgrade zip snapshots, downloaded-archive validation (path traversal, symlinks, size/entry limits), and an automated fatal-error rollback guard on shutdown.
+- **Folder Normalization**: Resolves provider archive folder names (`repo-main-91fc8ac`) to match target theme/plugin slugs.
+- **WP-CLI Suite**: Full `wp puck` command set for headless CI/CD automation.
+- **Native WordPress Integration**: Appears in the core Themes/Plugins update screens, dashboard widget, and "View version details" modals.
 
 ---
 
-## WP-CLI Usage
+## Prerequisites
+
+- WordPress 6.0+
+- PHP 7.4+
+- `openssl` extension (with `aes-256-gcm` supported — falls back to `aes-256-cbc` + Encrypt-then-MAC if unavailable)
+- `ZipArchive` extension (required for backups and archive validation; deployment aborts if unavailable)
+- `proc_open` enabled (only for the "Generic Git CLI" provider)
+- An admin account with the `manage_options` capability
+
+---
+
+## Installation
+
+1. Upload the `puck-push-pull` directory to `/wp-content/plugins/`, or install via the WordPress admin plugin uploader.
+2. Activate the plugin through the "Plugins" screen.
+3. Activation creates the `wp_{prefix}puck_logs` and `wp_{prefix}puck_manifests` tables and seeds default settings.
+
+---
+
+## Configuration
+
+The plugin is configured entirely from the admin UI: **Puck Sync → Tracked Repositories** → **Connect Repository**. Per-repository settings:
+
+| Field | Description |
+|---|---|
+| Entity Type | `theme` or `plugin` |
+| Directory Slug | The installed directory name (e.g. `juliet-just-mask`) |
+| Main Plugin File | Optional; auto-detected if blank |
+| Git Platform Provider | GitHub, GitLab, Bitbucket, Gitea, Codeberg, Azure, AWS, or Generic CLI |
+| Owner / Org | Repository owner or workspace |
+| Repository Name | Repo slug |
+| Tracking Branch | Default: `main` |
+| Update Channel | `branch` (every commit) or `release` (tagged SemVer releases only) |
+| Personal Access Token / App Password | Stored encrypted; requires read + write scope |
+| Automatic Deployment on Push | Enables webhook-triggered auto-upgrades |
+
+### Environment Variables (optional)
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `PUCK_DISABLE_SSL_VERIFY` | Skip SSL verification for self-hosted provider instances | `false` |
+
+> No `.env` file is read by the plugin. Values above are `define()` constants applied in `wp-config.php` or the hosting environment.
+
+---
+
+## WP-CLI Commands
 
 ```bash
 # Check sync status across all tracked repositories
 wp puck status
+wp puck status <slug> --format=json
 
 # Pull and deploy latest commit from remote
-wp puck pull harsh-trivedi
+wp puck pull <slug> --type=plugin
 
 # Scan and inspect pending file differences
-wp puck diff harsh-trivedi
+wp puck diff <slug>
 
 # Commit and push local modifications to remote
-wp puck push harsh-trivedi --message="Updated site editor templates"
+wp puck push <slug> --message="Updated site editor templates"
+wp puck push <slug> --message="..." --branch=develop --force
 
 # Test API credentials
-wp puck test harsh-trivedi
+wp puck test <slug>
 
 # Roll back to previous backup snapshot
-wp puck rollback harsh-trivedi
+wp puck rollback <slug>
 
 # View recent deployment and sync logs
-wp puck logs --limit=20
+wp puck logs --limit=20 --format=json
 ```
 
 ---
 
-## Author
-Crafted by [Harsh Trivedi](https://harsh98trivedi.github.io/). Licensed under GPLv2 or later.
+## REST API
+
+Admin operations are served under `wp-json/puck/v1/admin/` (requires `manage_options` + REST nonce):
+
+| Endpoint | Method | Purpose |
+|---|---|---|
+| `/test-connection` | POST | Validate provider credentials |
+| `/diff/<repo_id>` | GET | Differential scan vs. baseline manifest |
+| `/push` | POST | Commit + push local changes |
+| `/pull` | POST | Deploy latest remote revision |
+| `/rollback` | POST | Restore latest backup snapshot |
+| `/purge-cache` | POST | Clear update transients |
+| `/save-repo` | POST | Create/update a repository record |
+| `/delete-repo` | POST | Remove a repository record |
+
+Auto-deploy webhooks are received at `wp-json/puck/v1/webhook/<repo_id>` with provider-specific signature verification.
+
+---
+
+## User Guide
+
+1. **Connect a repository** — Pick an installed plugin/theme from the quick picker, choose the Git platform, enter owner/repo/branch, and paste an access token. Use **Test Connection** before saving.
+2. **Push local changes** — Open the Commit & Push Studio, rescan to see added/modified/deleted files, write a commit message, and push. Divergence (remote changed since last sync) blocks a normal push unless **Force Push** is selected.
+3. **Pull updates** — Click **Deploy Plugin / Deploy Theme** on a card showing "Update Available", or deploy from the native overlay card on `themes.php` / `plugins.php`. A pre-deployment backup is created automatically.
+4. **Auto-deploy via webhook** — Copy the payload URL and secret key from the Webhooks tab into your provider's webhook settings. Enable **Automatic Deployment on Push** to upgrade immediately on every commit.
+5. **Rollback** — If a deployment fails, the dashboard or Audit & History tab shows **Rollback** to restore the last backup snapshot.
+
+---
+
+## Development & Testing
+
+Runtime dependencies: none beyond WordPress. Development tooling requires **PHP 8.1+** and Composer 2; the plugin itself still supports PHP 7.4.
+
+```bash
+composer install
+
+composer lint      # php -l across the repository (Linux, macOS, Windows)
+composer test      # PHPUnit unit suite
+composer cs        # WordPress Coding Standards (PHPCS)
+composer analyse   # PHPStan level 5 with the WordPress extension
+```
+
+These Composer scripts are OS-neutral; `CONTRIBUTING.md` covers Windows/PowerShell specifics. The unit suite uses PHPUnit 10.5 + Brain Monkey and does not require a WordPress install. Integration/E2E tests are not implemented yet; see `TESTING.md` for the planned matrix and `KNOWN_ISSUES.md` for open gaps.
+
+---
+
+## Contributing
+
+Contributions are welcome. Read `CONTRIBUTING.md` before opening a pull request, and report security issues privately as described in `SECURITY.md`.
+
+---
+
+## Author & License
+
+Crafted by [Harsh Trivedi](https://harsh98trivedi.github.io/). Licensed under **GPLv2 or later** — see [LICENSE](LICENSE).
