@@ -18,11 +18,6 @@ defined( 'ABSPATH' ) || exit;
 class Puck_CLI {
 
 	/**
-	 * Exit code: the command did what was asked.
-	 */
-	const EXIT_SUCCESS = 0;
-
-	/**
 	 * Exit code: system or provider failure — network, authentication,
 	 * extraction. Retrying may work.
 	 */
