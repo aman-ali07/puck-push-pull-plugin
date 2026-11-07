@@ -70,7 +70,7 @@ All external inputs are sanitized at the boundary:
 ## 5. Filesystem Safety
 
 - **Writes are scoped** to the configured theme/plugin directory, the backup dir, and upload base (`wp_upload_dir()`).
-- **Backup protection:** `.htaccess` (`Deny from all`) + `index.php` written to `wp-content/uploads/puck-backups/`.
+- **Backup protection:** archives are written to `wp-content/uploads/puck-backups-<token>/`, where the 12-hex token is random per installation. Guard files: `.htaccess` covering both Apache 2.2 (`Deny from all`) and 2.4 (`Require all denied`) behind `IfModule`, `web.config` for IIS, and `index.php` against directory listing. **nginx ignores `.htaccess`**, so the unguessable directory name — not the guard file — is what protects archives there; add an explicit `location` deny rule if the uploads path is served directly.
 - **Folder normalization:** `Puck_Folder_Normalizer::normalize_source_folder()` renames provider archive roots (e.g. `repo-main-91fc8ac`) to the exact target slug via `WP_Filesystem::move()`.
 - **Symlinks:** `Puck_Archive_Sanitizer` rejects symlink entries in downloaded packages; local symlinks are not explicitly validated during scan or backup (directory recursion does not follow symlinked directories).
 - **Large files:** 15 MB threshold; larger files are `LARGE_FILE:<size>` in the manifest and are rejected by `execute_push()` with `puck_file_too_large` before their contents are read (1.1.0).

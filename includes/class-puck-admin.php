@@ -897,7 +897,7 @@ class Puck_Admin {
 								<div class="puck-input-group">
 									<input type="number" min="1" max="10" class="puck-input" value="3" readonly />
 								</div>
-								<small class="puck-hint"><?php esc_html_e( 'Snapshots are saved to wp-content/uploads/puck-backups/ before every deployment of themes and plugins.', 'puck-push-pull' ); ?></small>
+								<small class="puck-hint"><?php esc_html_e( 'Snapshots are saved to a protected, randomly named folder under wp-content/uploads/ before every deployment of themes and plugins.', 'puck-push-pull' ); ?></small>
 							</div>
 						</div>
 					</div>

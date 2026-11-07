@@ -13,6 +13,9 @@ global $wpdb;
 delete_option( 'puck_repositories' );
 delete_option( 'puck_settings' );
 delete_option( 'puck_db_version' );
+// `puck_backup_dir_token` is deliberately kept: the snapshot directory it names
+// is left on disk, and deleting the token would orphan those archives under a
+// name nothing can reconstruct.
 
 // Purge transients.
 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- uninstall-time cleanup; option_name LIKE is only expressible as direct SQL and caching is irrelevant here.

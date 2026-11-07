@@ -2,7 +2,8 @@
 /**
  * Backup Manager
  *
- * Creates pre-update zip snapshots of themes/plugins in wp-content/uploads/puck-backups/
+ * Creates pre-update zip snapshots of themes/plugins in wp-content/uploads/,
+ * under a randomly named subdirectory.
  * and registers a shutdown hook to automatically restore previous backups if a fatal
  * error occurs after an upgrade.
  *
@@ -30,19 +31,83 @@ class Puck_Backup_Manager {
 	 *
 	 * @return string
 	 */
+	/**
+	 * Option holding the per-installation directory token.
+	 */
+	const DIR_TOKEN_OPTION = 'puck_backup_dir_token';
+
+	/**
+	 * Returns the backup directory, creating and protecting it when needed.
+	 *
+	 * The directory name carries a random per-installation token. Server-level
+	 * guards are the primary defence but are only honoured by Apache with
+	 * `AllowOverride` enabled — nginx and IIS ignore `.htaccess` outright, so
+	 * a guessable path such as `uploads/puck-backups/` stays fetchable on those
+	 * hosts no matter what the file contains. An unguessable name is the part of
+	 * the protection that does not depend on the web server.
+	 *
+	 * @return string
+	 */
 	public function get_backup_dir() {
 		$upload = wp_upload_dir();
-		$dir    = trailingslashit( $upload['basedir'] ) . 'puck-backups';
+		$dir    = trailingslashit( $upload['basedir'] ) . 'puck-backups-' . $this->get_dir_token();
+
 		if ( ! is_dir( $dir ) ) {
 			wp_mkdir_p( $dir );
-
-			// Write protective .htaccess and index.php.
-			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- writes two static guard files during one-time directory bootstrap; direct writes keep this dependency-free and fail identically to wp_mkdir_p().
-			file_put_contents( $dir . '/.htaccess', "Deny from all\n" );
-			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- same one-time guard-file bootstrap as above.
-			file_put_contents( $dir . '/index.php', "<?php // Silence\n" );
 		}
+
+		$this->write_guard_files( $dir );
+
 		return $dir;
+	}
+
+	/**
+	 * Returns the stored directory token, generating it once per installation.
+	 *
+	 * A malformed or missing value is regenerated rather than trusted, so a
+	 * corrupted option cannot collapse the path back to a guessable one.
+	 *
+	 * @return string 12 hex characters.
+	 */
+	private function get_dir_token() {
+		$token = get_option( self::DIR_TOKEN_OPTION );
+
+		if ( ! is_string( $token ) || ! preg_match( '/^[a-f0-9]{12}$/', $token ) ) {
+			$token = bin2hex( random_bytes( 6 ) );
+			update_option( self::DIR_TOKEN_OPTION, $token, false );
+		}
+
+		return $token;
+	}
+
+	/**
+	 * Ensures every server guard file exists.
+	 *
+	 * Written on each call rather than only at creation: a directory left by an
+	 * earlier version holds the Apache 2.2-only `Deny from all`, which a 2.4
+	 * server without `mod_access_compat` rejects. Existing files are never
+	 * overwritten, so operators can tighten the rules without them coming back.
+	 *
+	 * @param string $dir Backup directory.
+	 * @return void
+	 */
+	private function write_guard_files( $dir ) {
+		$guards = array(
+			'.htaccess'  => "# Deny direct access to backup archives.\n<IfModule mod_authz_core.c>\n\tRequire all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n\tOrder deny,allow\n\tDeny from all\n</IfModule>\n",
+			'web.config' => "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<configuration>\n\t<system.webServer>\n\t\t<authorization>\n\t\t\t<deny users=\"*\" />\n\t\t</authorization>\n\t</system.webServer>\n</configuration>\n",
+			'index.php'  => "<?php\n// Silence is golden.\n",
+		);
+
+		foreach ( $guards as $name => $contents ) {
+			$path = $dir . '/' . $name;
+
+			if ( file_exists( $path ) ) {
+				continue;
+			}
+
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- writing static guard files for the plugin's own directory; direct writes keep this dependency-free and fail identically to wp_mkdir_p().
+			file_put_contents( $path, $contents );
+		}
 	}
 
 	/**
