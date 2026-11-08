@@ -342,6 +342,10 @@ class Puck_Admin {
 			PUCK_VERSION
 		);
 
+		// Serves assets/css/puck-admin-rtl.css in place of the LTR sheet when the
+		// admin language is RTL; WordPress resolves the sibling filename itself.
+		wp_style_add_data( 'puck-admin-css', 'rtl', 'replace' );
+
 		if ( 'toplevel_page_' . self::PAGE_SLUG === $hook ) {
 			wp_enqueue_script(
 				'puck-admin-js',

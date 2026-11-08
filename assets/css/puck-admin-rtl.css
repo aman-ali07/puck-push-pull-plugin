@@ -1,0 +1,51 @@
+/*
+ * Right-to-left overrides for the Puck admin UI.
+ *
+ * WordPress swaps this file in for puck-admin.css when is_rtl() is true, via
+ * wp_style_add_data( 'puck-admin-css', 'rtl', 'replace' ). Only rules that
+ * resolve a physical direction are mirrored here. Horizontal centring uses
+ * translateX(-50%) on a 50% anchor, which is direction-agnostic and stays in
+ * the LTR sheet.
+ *
+ * @package Puck_Push_Pull
+ */
+
+/* Connect Repository tooltip: anchored to the inline start, away from the viewport edge. */
+.puck-header-actions #puck-btn-open-add-modal[data-puck-tooltip]::after {
+	right: auto;
+	left: 0;
+}
+
+.puck-header-actions #puck-btn-open-add-modal[data-puck-tooltip]::before {
+	right: auto;
+	left: 20px;
+}
+
+/* Delete tooltip: same edge-alignment concern, mirrored. */
+.puck-repo-card-actions .puck-action-delete[data-puck-tooltip]::after {
+	right: auto;
+	left: 0;
+}
+
+.puck-repo-card-actions .puck-action-delete[data-puck-tooltip]::before {
+	right: auto;
+	left: 14px;
+}
+
+/* Native themes.php / plugins.php overlay card sits in the opposite corner. */
+.puck-native-sync-card {
+	right: 12px !important;
+	left: auto !important;
+	padding: 4px 10px 4px 6px !important;
+}
+
+/* Spacing between the overlay bar and the badge swaps sides. */
+.puck-native-overlay-bar {
+	margin-right: 0;
+	margin-left: 10px;
+}
+
+.puck-native-plugin-badge {
+	margin-left: 0;
+	margin-right: 10px;
+}
