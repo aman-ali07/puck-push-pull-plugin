@@ -1,0 +1,93 @@
+name: Bug report
+description: Something is broken — a sync, a deploy, the dashboard, the CLI.
+title: "[bug] "
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. A few things make the difference between a fixable report and a guessing game.
+
+        **Do not paste tokens, webhook secrets, or `.env` contents.** Redact them (`Puck_Secret_Vault::mask()` shows the format).
+
+        **Security issues do not belong here** — see [SECURITY.md](../blob/main/SECURITY.md) for private reporting.
+
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Plugin version
+      description: From the plugin header, or `wp plugin list --field=name,version`.
+      placeholder: "1.1.0"
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: PHP version, WordPress version, and how the site is hosted if that seems relevant.
+      placeholder: "PHP 8.2.20, WordPress 7.1.4, Apache + php-fpm, FS_METHOD direct"
+    validations:
+      required: true
+
+  - type: input
+    id: provider
+    attributes:
+      label: Git provider
+      description: Which provider, and .com vs self-hosted.
+      placeholder: "GitHub.com / GitLab self-hosted 16.9"
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Push (local to remote)
+        - Pull / deploy
+        - Webhook / auto-deploy
+        - Rollback or backup
+        - Dashboard UI
+        - WP-CLI
+        - REST API
+        - Settings / token storage
+        - Not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you expected, and what actually happened. Exact error text beats a summary.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Numbered steps. Include the command or click path that triggers it.
+      placeholder: |
+        1. Connect a repository on the Settings tab
+        2. Enable auto-deploy + add the webhook
+        3. Push a commit touching two files
+        4. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Audit log
+      description: Output of `wp puck logs --limit=10`, with anything sensitive redacted. This usually pinpoints the failure stage.
+      render: shell
+
+  - type: textarea
+    id: deploy-specific
+    attributes:
+      label: If this is a failed deploy
+      description: |
+        Output of `wp puck jobs` (queue state) and whether the previous version was restored.
+        If a package was refused, paste the archive's directory tree (folder names and depth only) —
+        the staged validator checks for a single top-level entity directory with an entry file.
+      render: text

@@ -6,14 +6,22 @@
 
 ## Supported Git Platforms
 
-1. **GitHub** (.com & GitHub Enterprise Server)
-2. **GitLab** (.com & Self-Hosted CE/EE)
-3. **Atlassian Bitbucket Cloud**
-4. **Gitea & Forgejo**
-5. **Codeberg.org**
-6. **Microsoft Azure DevOps Repos**
-7. **Amazon Web Services (AWS) CodeCommit**
-8. **Generic Git CLI via SSH / Shell** (fallback when `proc_open` is permitted)
+Eight drivers are implemented against a shared provider interface. "Verified" means
+exercised against the live API with a real repository; "implemented" means the driver,
+its request shapes and its error handling are covered by unit tests, but no live
+round trip has been recorded yet. This distinction is deliberate — please report
+anything a driver gets wrong.
+
+| Platform | Driver | Status |
+|---|---|---|
+| GitHub (.com & Enterprise Server) | `Puck_Provider_GitHub` | ✅ verified end-to-end (push, webhook, deploy) |
+| GitLab (.com & Self-Hosted) | `Puck_Provider_GitLab` | implemented — not yet live-verified |
+| Atlassian Bitbucket Cloud | `Puck_Provider_Bitbucket` | implemented — not yet live-verified |
+| Gitea & Forgejo | `Puck_Provider_Gitea` | implemented — not yet live-verified |
+| Codeberg.org | `Puck_Provider_Codeberg` | implemented — not yet live-verified |
+| Microsoft Azure DevOps Repos | `Puck_Provider_Azure` | implemented — not yet live-verified |
+| AWS CodeCommit | `Puck_Provider_AWS` | implemented — not yet live-verified |
+| Generic Git CLI (SSH/shell) | `Puck_Provider_Generic_CLI` | implemented — requires `proc_open` |
 
 ---
 
@@ -155,7 +163,18 @@ composer cs        # WordPress Coding Standards (PHPCS)
 composer analyse   # PHPStan level 5 with the WordPress extension
 ```
 
-These Composer scripts are OS-neutral; `CONTRIBUTING.md` covers Windows/PowerShell specifics. The unit suite uses PHPUnit 10.5 + Brain Monkey and does not require a WordPress install. Integration/E2E tests are not implemented yet; see `TESTING.md` for the planned matrix and `KNOWN_ISSUES.md` for open gaps.
+These Composer scripts are OS-neutral; `CONTRIBUTING.md` covers Windows/PowerShell specifics. The unit suite uses PHPUnit 10.5 + Brain Monkey and does not require a WordPress install.
+
+**Integration tests run against real WordPress**, in Docker:
+
+```bash
+tests/e2e/run.sh          # WordPress 7.1 / PHP 8.2 / MariaDB — activates the plugin, drives a
+                          # real Plugin_Upgrader through push-free deploy, health check and rollback
+tests/e2e/legacy.sh       # the same assertions on the declared floor: PHP 7.4 / WordPress 6.0
+```
+
+The deploy path is proven this way rather than mocked: `TESTING.md` records exactly what each
+suite establishes, and what it does not.
 
 ---
 

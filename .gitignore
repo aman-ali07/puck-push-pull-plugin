@@ -8,11 +8,11 @@
 # public history (DEC-004), and the task/bug/devlog files reference internal
 # process. Because of that, `AGENTS.md` (which references them) is also local.
 #
-# Open question for DEC-004, not a settled decision: a fresh public clone
-# currently ships *no* contributor instructions and no decision log, because
-# `AGENTS.md` and `docs/DECISIONS.md` are both ignored. Whatever ships publicly
-# needs either those two files included or a shipped `CONTRIBUTING.md` that does
-# not reference the local-only ones.
+# `docs/DECISIONS.md` does ship: the architectural decision records are the first
+# thing a contributor needs when they wonder why something is the way it is, and
+# they contain no business content. `AGENTS.md` stays local because it references
+# the task/bug/devlog files below; `CONTRIBUTING.md` is the shipped equivalent and
+# is written not to depend on them.
 AGENTS.md
 CLAUDE.md
 PRD.md
@@ -23,7 +23,6 @@ HANDOFF.md
 DECISION_LOG.md
 KNOWN_ISSUES.md
 WORKFLOW.md
-docs/DECISIONS.md
 # Broad `*prd*` / `*trd*` globs used to live here. They were stale and matched
 # any future filename containing those letters, which is a silent way to lose a
 # file; the explicit entries above cover what is actually meant.

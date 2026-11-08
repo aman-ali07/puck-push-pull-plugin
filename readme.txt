@@ -43,6 +43,15 @@ Puck Push & Pull connects a WordPress theme or plugin to a Git repository. Push 
 
 == Frequently Asked Questions ==
 
+= Which Git providers have actually been tested? =
+
+GitHub is verified end to end: push, webhook delivery and deploy against a real repository. GitLab, Bitbucket, Gitea, Codeberg, Azure DevOps, AWS CodeCommit and the generic Git CLI driver are implemented against the same provider interface and covered by unit tests, but no live round trip has been recorded for them yet. If one misbehaves, please open a provider report — that report is what turns "implemented" into "verified".
+
+= What happens if a deploy fails partway through? =
+
+The live theme or plugin is snapshotted before the install starts. A package with the wrong internal structure is refused before it replaces anything, so the site keeps running the version that worked. If an install completes but the result is unloadable, the snapshot is restored from a staged copy, which returns the directory to exactly its previous state — files added by the failed deploy are removed. A deployment that produced nothing usable is reported as a failure, never as a success.
+
+
 = Where are the pre-deployment backups stored? =
 
 In the uploads directory, under a randomly named folder (`puck-backups-<token>`). The name is unpredictable by design, and the folder contains `.htaccess`, `web.config`, and `index.php` guards. On servers that ignore those files (nginx, IIS without URL rewrite, or Apache with `AllowOverride None`), the unguessable folder name is what protects the archives, so do not rename it. The retention count is configurable in settings.

@@ -1,0 +1,101 @@
+name: Release
+
+# Publishing is triggered by the tag, not by a button. Pushing `v1.1.0` either
+# produces a verified release or fails loudly; there is no half-published state
+# where a zip exists for a version that never passed its gates.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: openssl, zip
+          coverage: none
+
+      # A tag that disagrees with the plugin header ships a zip whose reported
+      # version is wrong, and WordPress will then never offer an update for it.
+      - name: Check the tag matches the plugin version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          header="$(grep -m1 '^ \* Version:' puck-push-pull.php | sed 's/.*Version:[[:space:]]*//' | tr -d '[:space:]')"
+          stable="$(grep -m1 '^Stable tag:' readme.txt | sed 's/Stable tag:[[:space:]]*//' | tr -d '[:space:]')"
+
+          echo "tag=$tag header=$header stable-tag=$stable"
+
+          if [ "$tag" != "$header" ]; then
+            echo "::error::Tag v$tag does not match PUCK_VERSION '$header' in puck-push-pull.php."
+            exit 1
+          fi
+
+          if [ "$tag" != "$stable" ]; then
+            echo "::error::Tag v$tag does not match 'Stable tag: $stable' in readme.txt."
+            exit 1
+          fi
+
+      - name: Install dev tooling
+        run: composer install --no-interaction --prefer-dist
+
+      # Cheap gates, run here as well: publishing is irreversible for anyone who
+      # already downloaded, so a broken tag must fail before the upload, not after.
+      - name: Lint
+        run: composer lint
+
+      - name: Unit tests
+        run: composer test
+
+      - name: Coding standards
+        run: composer cs
+
+      - name: Static analysis
+        run: composer analyse
+
+      # `git archive` builds from the committed tree, so git-ignored development
+      # artefacts (vendor/, node_modules/, local notes, secrets) cannot end up in
+      # a distributed package. Hand-built zips are how those leak.
+      - name: Build the installable package
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          mkdir -p build
+          git archive --format=zip --prefix="puck-push-pull/" -o "build/puck-push-pull-$tag.zip" HEAD
+          unzip -l "build/puck-push-pull-$tag.zip" | tail -5
+
+      - name: Refuse a package that would fail to activate
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          unzip -q "build/puck-push-pull-$tag.zip" -d /tmp/package
+
+          for required in puck-push-pull.php readme.txt LICENSE uninstall.php; do
+            if [ ! -f "/tmp/package/puck-push-pull/$required" ]; then
+              echo "::error::The package is missing $required and would not be a valid plugin."
+              exit 1
+            fi
+          done
+
+          if [ -d /tmp/package/puck-push-pull/vendor ]; then
+            echo "::error::vendor/ ended up in the package."
+            exit 1
+          fi
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          gh release create "v$tag" "build/puck-push-pull-$tag.zip" \
+            --title "Puck Push & Pull $tag" \
+            --notes-file "docs/releases/$tag.md" \
+            --verify-tag

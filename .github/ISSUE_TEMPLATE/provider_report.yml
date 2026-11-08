@@ -1,0 +1,67 @@
+name: Provider driver report
+description: Tell us how a Git provider behaved against its live API.
+title: "[provider] "
+labels: ["provider", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Seven of the eight drivers have not been exercised against their live APIs yet. A
+        report from someone with real credentials is the most useful thing this project can
+        receive right now — it turns "implemented" into "verified", or finds the bug first.
+
+        Do not paste tokens. Revoke anything you accidentally paste.
+
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Provider
+      options:
+        - GitHub (Enterprise Server)
+        - GitLab (.com or self-hosted)
+        - Atlassian Bitbucket Cloud
+        - Gitea
+        - Forgejo
+        - Codeberg.org
+        - Microsoft Azure DevOps Repos
+        - AWS CodeCommit
+        - Generic Git CLI (SSH/shell)
+    validations:
+      required: true
+
+  - type: input
+    id: versions
+    attributes:
+      label: Provider version / plan
+      description: Self-hosted version, or the cloud plan if it seems relevant (e.g. rate limits differ).
+      placeholder: "GitLab CE 16.9 self-hosted"
+
+  - type: checkboxes
+    id: operations
+    attributes:
+      label: Which operations did you try?
+      options:
+        - label: Test connection
+        - label: Push (differential commit)
+        - label: Push with deletions
+        - label: Pull / deploy
+        - label: Webhook delivery (signature accepted)
+        - label: Webhook delivery (signature rejected when it should be)
+        - label: Branch divergence handling (force / refuse)
+
+  - type: textarea
+    id: results
+    attributes:
+      label: What happened for each operation
+      description: Worked / failed / not attempted, with the exact error text for failures.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything provider-specific you learned
+      description: |
+        Auth header format, default branch naming, API quirks, rate limits, archive URL shape,
+        or webhook payload differences that the driver does not yet handle.

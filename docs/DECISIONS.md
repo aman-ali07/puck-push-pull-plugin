@@ -1,0 +1,237 @@
+# Puck Push & Pull — Architectural Decision Records
+
+Records of significant, non-obvious architectural or design choices made during development of this plugin. Each ADR states the context, the decision, the rationale, and its consequences as observed in the code.
+
+---
+
+## ADR-01 — Provider interface as a Strategy abstraction
+
+**Status:** Accepted
+**Context:** The plugin must support multiple Git hosts (GitHub, GitLab, Bitbucket, Gitea, Codeberg, Azure DevOps, AWS CodeCommit, generic CLI). Sync orchestration (push payload assembly, divergence checks, deployment) must not know provider-specific HTTP formats, headers, or endpoint paths.
+**Decision:** Introduce `Puck_Git_Provider_Interface` (11 methods) implemented by `Puck_Abstract_Provider` plus 8 concrete drivers. All managers depend only on the interface; `Puck_Plugin::register_providers()` wires drivers by ID.
+**Rationale:** Keeps orchestration logic provider-neutral and testable; a new driver needs only to implement the contract.
+**Consequences:**
+- Provider detail is isolated to the driver package — `Puck_Push_Manager` and `Puck_Silent_Upgrader` never branch on provider.
+- Shared concerns (HTTP, SSL verification, rate-limit tracking, error normalization) live in the abstract base.
+- Rate limits are stored in `puck_rate_warning_<provider>` transients (remaining < 10 triggers a warning) — per-provider and ephemeral.
+- The generic-CLI driver diverges by calling the `git` binary via `proc_open` instead of an HTTP API; the interface absorbs this difference.
+**Observed in:** `providers/interface-puck-provider.php`, `providers/class-puck-abstract-provider.php`, `puck-push-pull.php`.
+
+## ADR-02 — AES-256-GCM envelope for secrets at rest
+
+**Status:** Accepted
+**Context:** Provider tokens and webhook secrets must be stored encrypted; keys must be derived from existing WordPress configuration without adding new secrets.
+**Decision:** `Puck_Secret_Vault::derive_key()` computes HMAC-SHA256 of `AUTH_KEY . SECURE_AUTH_KEY . LOGGED_IN_KEY` keyed by `LOGGED_IN_SALT`; encryption uses AES-256-GCM with a 12-byte IV and 16-byte tag, envelope `GCM:<base64(iv||tag||ct)>`; an AES-256-CBC + Encrypt-then-MAC fallback (`CBC:<base64(iv||mac||ct)>`) is used when GCM is unavailable.
+**Rationale:** GCM is AEAD (authenticated encryption); derivation from WP salts ties the vault to the install without extra secrets.
+**Consequences:**
+- Rotating WP salts silently breaks decryption (`decrypt()` returns `''`) — a documented salt-rotation recovery gap (KNOWN_ISSUES).
+- Legacy plaintext values are still readable (`decrypt()` passes them through) — a deprecation path to retire.
+- `Puck_Secret_Vault::mask()` provides `ghp_****ab12`-style redaction for all display/logging paths.
+- Secrets never leave the plugin as plaintext: never returned by REST, never in `wp_localize_script`, always masked in audit payload keys matching `token|secret|password|key`.
+**Observed in:** `includes/class-puck-secret-vault.php`, `includes/class-puck-repository-registry.php`, `includes/class-puck-audit-logger.php`.
+
+## ADR-03 — Manifest-first, SHA-256-based change detection
+
+**Status:** Accepted
+**Context:** The plugin manages files on a server where full Git metadata may or may not be available; change detection must be deterministic and content-based.
+**Decision:** Scan the target directory into a SHA-256-per-file tree, store it in `wp_{prefix}puck_manifests`, and compute added/modified/deleted deltas against the stored baseline. Manifest hash = SHA-256 of the sorted JSON tree.
+**Rationale:** Content hashes are stable across renames/moves better than Git metadata, and a deterministic tree enables reproducible diffing without relying on `git` on the server.
+**Consequences:**
+- Files >15 MB are recorded as `LARGE_FILE:<size>`; **as of 1.1.0** `execute_push()` rejects them with `puck_file_too_large` before reading their contents (resolves the earlier inconsistency).
+- Ignore rules use simplified `fnmatch` semantics plus root `.gitignore` rules, not full Gitignore spec — documented, not claimed compliant.
+- Missing baseline is treated as "no history" (re-baseline) rather than an error.
+**Observed in:** `includes/class-puck-manifest-scanner.php`, `wp_{prefix}puck_manifests`.
+
+## ADR-04 — WordPress-native upgrader instead of custom extraction
+
+**Status:** Accepted
+**Context:** Installing a theme/plugin must integrate with WordPress update UI, transients, and the plugins_api "view details" flow.
+**Decision:** Use `Theme_Upgrader`/`Plugin_Upgrader` with `Automatic_Upgrader_Skin` via `Puck_Silent_Upgrader`, and `Puck_Folder_Normalizer::upgrader_source_selection` to rename provider archive roots to the target slug.
+**Rationale:** Avoids re-implementing the upgrader; gives the plugin update-screens and modal integration "for free."
+**Consequences:**
+- Deployment is **in-place extraction**, not staged/atomic — a failed deploy can leave a partial directory (KNOWN_ISSUES, PRD Phase 4).
+- Archive root renaming is required because providers ship folders like `repo-main-91fc8ac`; without it WordPress wouldn't match the target slug.
+- Backups are created pre-deploy; a fatal error triggers the best-effort `shutdown_rollback_guard()` — not a transactional guarantee.
+- **As of 1.1.0** a backup failure aborts the deployment (`puck_backup_failed`) instead of warning and continuing (fail-closed).
+**Observed in:** `includes/class-puck-silent-upgrader.php`, `includes/class-puck-folder-normalizer.php`.
+
+## ADR-05 — Synthetic micro-timestamp SemVer for branch-channel updates
+
+**Status:** Accepted
+**Context:** `Puck_Update_Manager` must present a branch's latest commit as an "update" to WordPress's `update_themes`/`update_plugins` transients, but a moving branch has no release version.
+**Decision:** Derive a SemVer-compatible string `1.0.0.git.<YYYYMMDD>.<HHMM>` from the commit timestamp; WordPress update ordering treats later timestamps as newer. Release channel uses real tag versions compared via `version_compare()`.
+**Rationale:** Reuses WordPress's native SemVer comparison and transient-driven update UI without inventing a new update mechanism.
+**Consequences:**
+- The SemVer is synthetic; a `version_compare()` collision is possible only across many months.
+- `puck_update_<repo_id>` transient caches the check for ~10 minutes; `purge-cache` and webhook handlers clear it.
+- `render_plugin_update_notice()` injects a "Git Synchronized via Puck Push & Pull" notice for visibility.
+**Observed in:** `includes/class-puck-update-manager.php`.
+
+## ADR-06 — Webhook security delegated to cryptography, not WordPress auth
+
+**Status:** Accepted (intentional)
+**Context:** A provider webhook arrives over HTTPS from an external IP; WordPress cookie/nonce auth is unavailable because the request never comes from a logged-in browser.
+**Decision:** The route `puck/v1/webhook/<repo_id>` uses `permission_callback => __return_true`; security is enforced inside the handler by verifying an HMAC-SHA256 signature over the **raw body** with `hash_equals()` (constant-time), using the repo's `webhook_secret`.
+**Rationale:** Cryptographic verification is the correct primitive here; WordPress capabilities are the wrong primitive for unauthenticated external events.
+**Consequences:**
+- A valid signature grants the full deploy action — signature integrity is the entire security surface (documented in SECURITY.md).
+- Bitbucket uses `secret_key` in the query string; all other providers use a header (`X-Hub-Signature-256`).
+- Events for non-monitored branches return 200 `status: ignored` — no deploy, no secret leakage.
+- **Gap:** no event-id persistence → no replay protection; no concurrency lock → no duplicate-event serialization (KNOWN_ISSUES).
+**Observed in:** `includes/class-puck-webhook-controller.php`, provider `verify_webhook_signature()` implementations.
+
+## ADR-07 — Repository registry in `wp_options`, not custom tables
+
+**Status:** Accepted
+**Context:** Configuration (8–10 tracked repos, each with ~18 fields plus an encrypted token) needs a simple, portable store that survives plugin uninstall controls and migrations.
+**Decision:** Store as a single serialized array in `wp_options.puck_repositories`, keyed by entity `id` (`theme-<slug>` / `plugin-<slug>`). Tokens are encrypted on write, decrypted only on read.
+**Rationale:** Options API is WordPress-native, handles serialization, and supports autoload. Adding a dedicated table would add migration surface for a simple key/value config.
+**Consequences:**
+- No referential integrity exists; target-directory validation is the main guard against broken mappings (and duplicate-slug enforcement is a gap).
+- All reads cache in-memory in the request (`$this->repositories` null-checked).
+- `uninstall.php` deletes the option; there is **no migration engine** — any schema change must be backward compatible because activation always re-runs `dbDelta`.
+**Observed in:** `includes/class-puck-repository-registry.php`.
+
+## ADR-08 — In-place deployment with best-effort shutdown rollback
+
+**Status:** Accepted (known limitation)
+**Context:** Hosting environments vary; a fully transactional deployment (staged dir + atomic rename + health check) is the recommended hardening but is not yet present.
+**Decision:** Deploy via the upgrader directly over the target; on PHP fatal error during the process, `shutdown_rollback_guard()` restores the pre-deployment snapshot if the error file is inside the upgraded directory.
+**Rationale:** Gives operators a recovery path without requiring atomic-directory support or a lock manager on every hosting provider.
+**Consequences:**
+- Rollback is **best-effort**, not transactional: it does not remove files absent from the snapshot (restore extracts over the target).
+- Backup failure now **blocks** the deploy (1.1.0, fail-closed); this supersedes the earlier warning-only behavior.
+- Both rollback exactness and staged deployment are flagged in KNOWN_ISSUES; they remain Phase 4 / 1.2.0 items.
+**Observed in:** `includes/class-puck-backup-manager.php::shutdown_rollback_guard()`, `includes/class-puck-silent-upgrader.php`.
+
+## ADR-09 — No WP-CLI auth; destructive ops require explicit flags
+
+**Status:** Accepted
+**Context:** WP-CLI commands run from the server shell, where shell access already implies operator authority.
+**Decision:** No plugin-level auth for `wp puck`; destructive commands require explicit flags (`push` requires `--message=`, `--force` bypasses the divergence guard).
+**Rationale:** Adds no real security on a machine with shell access, and keeps headless automation simple (no nonce handshakes in scripts).
+**Consequences:**
+- Exit code is uniform `1` on failure via `WP_CLI::error()`; differentiated exit codes are a low-priority gap.
+- Credentials are redacted from output; however full audit `payload` serialization must still be checked for leaks (documented gap).
+**Observed in:** `includes/class-puck-cli.php`.
+
+## ADR-10 — Audit log in a custom table with sanitized payload
+
+**Status:** Accepted
+**Context:** Operators need an append-only record of push/pull/webhook/rollback/test operations for triage and forensics.
+**Decision:** Create `wp_{prefix}puck_logs` at activation (`repo_id`, `action`, `status`, `message`, `commit_sha`, `payload`, `created_at`), with indexes on `repo_id` and `created_at`. Payload keys matching `token|secret|password|key` are masked before insert.
+**Rationale:** Structured table allows filtered, sorted, and prunable logs — better than `error_log` or `debug.log`.
+**Consequences:**
+- Schema lacks `actor` (user ID), `correlation_id`/operation-ID, and `duration` — PRD requirements tracked as a gap (KNOWN_ISSUES #11).
+- `prune(30)` is now scheduled daily by `Puck_Cron` (TASK-41); it was previously defined but never scheduled, which left unbounded growth.
+- REST handlers do not yet attach an operation-ID to audit records.
+**Observed in:** `includes/class-puck-audit-logger.php`, `Puck_Activator::activate()`.
+
+## ADR-11 — Admin REST API behind `manage_options` with nonces
+
+**Status:** Accepted
+**Context:** All admin operations (push, pull, save/delete repo) are dangerous and must not be callable unauthenticated or cross-site.
+**Decision:** Namespace under `puck/v1/admin`, each route's `permission_callback` requires `current_user_can( 'manage_options' )` plus the `X-WP-Nonce`/`wp_rest` nonce; every JSON input is sanitized at the boundary.
+**Rationale:** WordPress's built-in permission/nonce machinery is battle-tested; relaxing it would be a security regression.
+**Consequences:**
+- The webhook route deliberately does **not** use this pattern (see ADR-06).
+- All handlers translate `WP_Error` → `{ "error": message }` + HTTP status (400/404/500).
+**Observed in:** `includes/class-puck-rest-api.php`.
+
+## ADR-12 — Single-file plugin, zero build pipeline (amended 1.1.0)
+
+**Status:** Accepted (amended)
+**Context:** The distribution target is `/wp-content/plugins/` on shared hosting where Composer, Node, and build steps are often unavailable.
+**Decision:** The **runtime plugin** ships with no Composer/Node dependencies; CSS/JS are served directly from `assets/`; all PHP files carry `defined( 'ABSPATH' ) || exit;`. A **dev-only** `composer.json` was added in 1.1.0 for PHPUnit, Brain Monkey, PHPCS, and PHPStan.
+**Rationale:** Matches the operating environment of the user base and keeps deployment a simple `cp -r`, while making the test/quality tooling reproducible for maintainers.
+**Consequences:**
+- `vendor/` and `composer.lock` remain git-ignored; `composer install` is a maintainer-only step.
+- No runtime dependency may be added without revisiting this ADR.
+- Static analysis (PHPCS, PHPStan) is configured but still run manually or in external CI.
+**Observed in:** repository root; `puck-push-pull.php`; `composer.json`; `phpunit.xml`.
+
+---
+
+## ADR-13 — PHPUnit + Brain Monkey for unit tests; integration tests remain separate
+
+**Status:** Accepted
+**Context:** The plugin is WordPress-native and has no tests. Spinning up a full WordPress test environment for every logic change is slow and requires MySQL; most core logic (vault, manifest, registry, audit logger) is testable with function stubs.
+**Decision:** Unit tests use PHPUnit 10.5 + Brain Monkey with a custom bootstrap (`tests/bootstrap.php`), a tiny `$wpdb` double, and WordPress primitive stubs. WordPress upgrade classes are replaced with fixture files under `tests/fixtures/wp/`. Integration/E2E tests will use a Docker WordPress install and live provider fixtures separately.
+**Rationale:** Fast, deterministic tests without a database, while still exercising real plugin classes rather than mocks of the classes under test.
+**Consequences:**
+- Unit tests run on PHP 8.2/8.3; PHP 7.4 compatibility is enforced by `php -l` + PHPCompatibilityWP, not by running PHPUnit on 7.4.
+- Brain Monkey stubs are per-test; forgetting to stub a WordPress function fails loudly.
+- Integration coverage (real upgrades, provider HTTP contracts) is explicitly **not** provided by this suite.
+**Observed in:** `composer.json`, `phpunit.xml`, `tests/`.
+
+## ADR-14 — Fail-closed deployment and explicit large-file rejection
+
+**Status:** Accepted
+**Context:** Two production hazards were documented: deployments continued after a failed backup, and push read >15 MB files into memory despite marking them in the manifest.
+**Decision:** `Puck_Silent_Upgrader::upgrade()` returns `WP_Error( 'puck_backup_failed' )` and writes a `failed` audit row when the pre-deploy snapshot fails. `Puck_Push_Manager::execute_push()` scans the pending added/modified paths for `LARGE_FILE:` markers and returns `WP_Error( 'puck_file_too_large' )` before assembling the payload.
+**Rationale:** A deployment without a recovery point and a push that can exhaust memory are both worse than a clear, actionable failure.
+**Consequences:**
+- Hosts missing `ZipArchive` cannot deploy through Puck (backup is mandatory). This is intentional and surfaced in the error message.
+- Large files must be removed or committed outside the plugin; streamed upload remains a future enhancement.
+**Observed in:** `includes/class-puck-silent-upgrader.php`, `includes/class-puck-push-manager.php`, `includes/class-puck-manifest-scanner.php`.
+
+## ADR-15 — Archive validation scoped to Puck-initiated upgrades
+
+**Status:** Accepted
+**Context:** WordPress extracts provider archives into the target directory. A crafted ZIP could use `..`, absolute paths, null bytes, or symlinks to escape it. A global `upgrader_pre_download` filter would also run for unrelated admin updates and manual installs.
+**Decision:** `Puck_Archive_Sanitizer::validate()` checks entry paths, symlinks, entry count, and total uncompressed size. `Puck_Silent_Upgrader` registers `upgrader_pre_download` only for the duration of its own `upgrade()` call, guarded by `$validate_downloads`, and removes it in a `finally` block.
+**Rationale:** Defense at the boundary without changing behavior for the rest of wp-admin.
+**Consequences:**
+- Validation depends on the `ZipArchive` extension (already required for backups).
+- ZIPs supplied by other plugins/filters are validated only when the path is returned during a Puck upgrade.
+- WordPress applies `upgrader_pre_download` before and after download; only the post-download string path is inspected.
+**Observed in:** `includes/class-puck-archive-sanitizer.php`, `includes/class-puck-silent-upgrader.php`.
+
+## ADR-16 — Schema upgrades via idempotent `dbDelta` on `plugins_loaded`
+
+**Status:** Accepted
+**Context:** `PUCK_DB_VERSION` changes must update existing installs without requiring deactivation/reactivation, and the plugin has no dedicated migration framework.
+**Decision:** `Puck_Activator::install_schema()` owns both `CREATE TABLE` statements. `maybe_upgrade()` compares `puck_db_version` to `PUCK_DB_VERSION` and runs `dbDelta` when they differ; it is hooked to `plugins_loaded`. The audit table adds nullable `correlation_id`, `actor`, and `duration` columns.
+**Rationale:** `dbDelta` is idempotent and adds missing columns, so it doubles as a migration runner for additive changes.
+**Consequences:**
+- Only additive/index changes are safe with this approach; destructive or data-transforming migrations need a real versioned migration system.
+- New columns are nullable so existing rows remain valid without a backfill.
+- `PUCK_DB_VERSION` must be bumped whenever the schema changes.
+**Observed in:** `includes/class-puck-activator.php`, `puck-push-pull.php`, `DATABASE.md`.
+
+## ADR-17 — OS-neutral contributor tooling via Composer scripts
+
+**Status:** Accepted
+**Context:** Contributors work on Linux, macOS, and Windows. Commands built on `find`/`xargs` and `$(...)` only work in POSIX shells, and running tools directly through `vendor/bin/*` differs on Windows (`.bat` shims). Dev-tool versions also drift when the lock file is not committed.
+**Decision:** The canonical quality commands are Composer scripts: `composer lint`, `composer test`, `composer cs`, `composer analyse`. `composer lint` delegates to `tools/lint.php`, which invokes `php -l` through `proc_open()` with an array command (no shell quoting). `composer.lock` is committed, `.gitattributes` enforces LF line endings, and PHPCS/PHPStan configuration lives in `.phpcs.xml.dist` / `phpstan.neon`. A GitHub Actions matrix is defined for Ubuntu, macOS, and Windows across PHP 8.1–8.3, **but it does not currently run**: every run terminates in `startup_failure` at 0s on this private fork, including a three-line minimal workflow, so the file is not the cause (KNOWN_ISSUES #23 / TASK-63). Until that is resolved, quality-gate numbers come from local runs and no release may claim "CI green".
+**Rationale:** One documented command set works in bash, PowerShell, and `cmd`; contributors do not need to translate instructions per OS, and CI resolves the same locked tool versions.
+**Consequences:**
+- Development requires PHP 8.1+ (PHPUnit 10.5); the plugin runtime remains PHP 7.4+.
+- `composer.lock` must be updated when dev dependencies change.
+- PHPCS and PHPStan run as non-gating CI baseline jobs until their existing findings are cleared.
+- Windows contributors still need `extension=zip` and `extension=openssl`, and WP-CLI must be available as `wp.bat` or via `php wp-cli.phar`.
+**Observed in:** `composer.json`, `tools/lint.php`, `.gitattributes`, `.phpcs.xml.dist`, `phpstan.neon`, `.github/workflows/ci.yml`, `CONTRIBUTING.md`.
+
+---
+
+## ADR-18 — Meaningful CLI exit codes and a conservative post-deploy health check
+
+**Status:** Accepted
+**Context:** Two separate "success" signals were lying. `WP_CLI::error()` always exits 1, so a pipeline could not distinguish a typo'd slug from an unreachable provider; and `wp puck diff` printed the drift then exited 0, so the command whose purpose is "is the tree clean?" could never fail a build. Separately, `Theme_Upgrader::upgrade()` returns `true` on a successful *extraction*, not a loadable install — a package with a wrapper directory extracts "successfully", WordPress then cannot load it, and Puck wrote the `.gitcommit` stamp and reported a clean deploy.
+**Decision:** (1) Four exit codes: `0` success, `1` system/provider failure, `2` usage, `3` divergence. A `fail()` helper prints with `WP_CLI::error( $msg, false )` and then halts with the chosen code, because `WP_CLI::error()` has no code parameter. `WP_Error` codes `puck_repo_not_found` / `puck_provider_not_found` / `puck_dir_not_found` map to `2`; everything else to `1`. (2) A post-deploy health check limited to what WordPress itself requires (theme: readable `style.css` with a `Theme Name` header; plugin: a top-level PHP file), run after a `true` result and before the stamp, restoring the warm snapshot through the existing `rollback_failed_deploy()` path.
+**Rationale:** Exit codes are the only machine-readable signal the CLI has, and `2` vs `1` is the difference between "fix your command" and "retry later". The health check is deliberately narrow because its false positive is expensive: it discards a *good* deploy. Only checks WordPress enforces are applied, so a package that passes can actually be loaded.
+**Consequences:**
+- New public contract: scripts may branch on `0`/`1`/`2`/`3`; documented in `API.md` §2.8.
+- A deploy can now fail *after* the upgrader reports success (`puck_deploy_unhealthy`) and is rolled back — this is intentional.
+- Staged installation (temp dir → `rename()`) remains unimplemented (TASK-10 phase 2b) and requires a live WordPress to verify.
+- `WP_CLI::halt()` genuinely calls `exit()`, so exit codes are asserted through a double; `echo $?` against a live install is still a manual check.
+**Observed in:** `includes/class-puck-cli.php`, `includes/class-puck-silent-upgrader.php`, `tests/unit/CliExitCodeTest.php`, `tests/unit/SilentUpgraderTest.php`, `API.md`.
+
+---
+
+## How to write a new ADR
+
+1. Pick the next sequential ID (ADR-13+).
+2. Use the same four-section shape: **Status** (Accepted / Superseded / Deferred), **Context**, **Decision**, **Consequences**.
+3. Cross-reference the files that implement the decision.
+4. If a later decision changes an earlier one, mark the earlier as **Superseded** and link to the new ADR.

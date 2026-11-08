@@ -1,5 +1,24 @@
 # Puck Push & Pull — Security
 
+## Reporting a vulnerability
+
+**Do not open a public issue for a security problem.** Use GitHub's private
+vulnerability reporting on this repository (Security → Report a vulnerability), or email
+`SECURITY-CONTACT-PLACEHOLDER` if you prefer mail.
+
+Include: the affected version, what an attacker gains, and the shortest reproduction you
+have. A proof of concept is welcome; a public pull request that demonstrates the exploit is
+not.
+
+Expect an acknowledgement within a few days and an assessment within two weeks. If the
+issue is confirmed, a fix ships in a patch release and you are credited unless you ask
+otherwise. Reports are read by the maintainer only.
+
+**Scope that matters most here:** webhook signature verification (a forged delivery should
+never deploy), the secret vault and key derivation, and the REST permission boundary
+(`manage_options`). Anything that lets an unauthenticated visitor reach a deployment path is
+critical.
+
 ## 1. Authentication & Authorization
 
 | Surface | Mechanism | Owner |
