@@ -3,6 +3,16 @@
 # ==============================================================================
 
 # AI / Agent Development Docs (kept local, not part of the project)
+#
+# These are working documents, not product: the business PRD must stay out of
+# public history (DEC-004), and the task/bug/devlog files reference internal
+# process. Because of that, `AGENTS.md` (which references them) is also local.
+#
+# Open question for DEC-004, not a settled decision: a fresh public clone
+# currently ships *no* contributor instructions and no decision log, because
+# `AGENTS.md` and `docs/DECISIONS.md` are both ignored. Whatever ships publicly
+# needs either those two files included or a shipped `CONTRIBUTING.md` that does
+# not reference the local-only ones.
 AGENTS.md
 CLAUDE.md
 PRD.md
@@ -14,14 +24,9 @@ DECISION_LOG.md
 KNOWN_ISSUES.md
 WORKFLOW.md
 docs/DECISIONS.md
-prd
-trd
-prd/
-trd/
-prd.md
-trd.md
-*prd*
-*trd*
+# Broad `*prd*` / `*trd*` globs used to live here. They were stale and matched
+# any future filename containing those letters, which is a silent way to lose a
+# file; the explicit entries above cover what is actually meant.
 docs/internal/
 
 # AI Tooling & Local Development Artifacts

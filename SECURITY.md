@@ -39,6 +39,37 @@ Tokens and webhook secrets are **never stored in plaintext**. `Puck_Repository_R
 
 **Gap (FR-08):** CLI `wp puck test` and `status` currently do not mask token fields that may appear in payload output — audit the payload serialization path.
 
+### Rotating the WordPress salts (recovery procedure)
+
+The vault key is derived from the WordPress salts in `wp-config.php`. Change
+`AUTH_KEY`, `SECURE_AUTH_KEY`, `LOGGED_IN_KEY`, or their salts, and every stored
+token becomes undecryptable — the ciphertext is intact, the key no longer
+matches it.
+
+This is recoverable, but it is not silent. When a stored payload will not
+decrypt, `get_decrypted_token()` records one audit entry per repository per hour
+saying so, because otherwise the only symptom is a bare `401` from the provider
+that looks like a revoked token.
+
+**Procedure after rotating salts:**
+
+1. Run `wp puck status`. Any repository with an entry of the form *"The stored
+   access token could not be decrypted … this happens when the WordPress salts
+   in wp-config.php have changed"* needs its token re-entered.
+2. Re-enter the token in **Puck Push & Pull → Settings** for each such
+   repository and save. Saving re-encrypts it with the new key; the old
+   ciphertext is replaced, not kept.
+3. Verify with `wp puck test <slug>`. A success means the provider accepted the
+   new token with the new key.
+4. If `wp puck test` still reports an authentication failure after step 2, the
+   token itself is stale at the provider — regenerate it there and repeat.
+
+**What this does not do:** there is no "rotate and re-verify" button that
+re-encrypts every repository in one action, and no way to recover a token whose
+plaintext was never recorded elsewhere. A token that cannot be decrypted and is
+not known to the operator must be regenerated at the provider. Tracked as
+TASK-62.
+
 ---
 
 ## 3. Webhook Security
