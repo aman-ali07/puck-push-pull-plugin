@@ -21,7 +21,17 @@ pass() { PASS=$((PASS + 1)); printf '  ok   %s\n' "$1"; }
 fail() { FAIL=$((FAIL + 1)); printf '  FAIL %s\n' "$1"; [ -n "${2:-}" ] && printf '       %s\n' "$2"; }
 
 # Runs wp-cli inside the stack through the plugin's own WordPress install.
-wp() { docker compose run --rm --no-deps cli "$@"; }
+# `-T` avoids asking Docker for a TTY while stdout is captured by a caller, and
+# `</dev/null` stops it waiting on stdin; where GNU timeout exists it turns a
+# hang into a visible failure instead of an endless prompt (macOS has no
+# `timeout` by default, so its absence must not break the run).
+wp() {
+	if command -v timeout >/dev/null 2>&1; then
+		timeout 180 docker compose run -T --rm --no-deps cli "$@" </dev/null
+	else
+		docker compose run -T --rm --no-deps cli "$@" </dev/null
+	fi
+}
 
 cleanup() {
 	if [ "${KEEP:-0}" != "1" ]; then
@@ -55,31 +65,23 @@ fi
 echo "== activating the plugin =="
 wp plugin activate puck-push-pull
 
-echo "== schema on a real MySQL server =="
-TABLES="$(wp db query "SHOW TABLES LIKE '%puck%';" --skip-column-names 2>/dev/null | tr -d '\r' | sort | tr '\n' ' ')"
-for expected in puck_logs puck_manifests puck_webhook_events; do
-	if printf '%s' "$TABLES" | grep -q "$expected"; then
-		pass "table $expected exists"
-	else
-		fail "table $expected exists" "found: $TABLES"
-	fi
-done
-
-INDEXES="$(wp db query "SHOW INDEX FROM wp_puck_webhook_events;" --skip-column-names 2>/dev/null | tr -d '\r')"
-if printf '%s' "$INDEXES" | grep -q "repo_payload"; then
-	pass "unique key repo_payload exists (idempotency guarantee is enforced by MySQL)"
+echo "== schema, upgrade path, and backup guards (inside WordPress) =="
+# Runs as PHP inside the container rather than through `wp db query`, which
+# needs a `mysql` client the cli image does not ship and hardcodes a `wp_`
+# prefix. See tests/e2e/assertions.php.
+#
+# The output is streamed, not captured: capturing and re-printing it produced
+# each assertion twice, and counting the lines then inflated the summary. The
+# script owns its own verdict, so the exit code is the only thing this shell
+# needs to read.
+set +e
+wp eval-file wp-content/plugins/puck-push-pull/tests/e2e/assertions.php 2>&1 | sed 's/^/  /'
+ASSERTIONS_CODE=${PIPESTATUS[0]}
+set -e
+if [ "$ASSERTIONS_CODE" = "0" ]; then
+	pass "in-container assertions (schema, idempotency, upgrade path, backup guards)"
 else
-	fail "unique key repo_payload exists" "indexes: $INDEXES"
-fi
-
-echo "== upgrade path from an older schema version =="
-wp option update puck_db_version 1.0.9 >/dev/null
-wp eval 'Puck_Activator::maybe_upgrade();' >/dev/null
-VERSION="$(wp option get puck_db_version 2>/dev/null | tr -d '\r')"
-if [ "$VERSION" = "1.1.1" ]; then
-	pass "maybe_upgrade() advanced puck_db_version to 1.1.1"
-else
-	fail "maybe_upgrade() advanced puck_db_version to 1.1.1" "got '$VERSION'"
+	fail "in-container assertions" "assertion script exited $ASSERTIONS_CODE"
 fi
 
 echo "== CLI surface and exit codes =="
@@ -93,21 +95,6 @@ if [ "$CODE" = "2" ]; then
 else
 	fail "wp puck diff on an unknown repo exits 2 (usage)" "got $CODE"
 fi
-
-echo "== backup directory protection =="
-DIR="$(wp eval 'echo ( new Puck_Backup_Manager() )->get_backup_dir();' 2>/dev/null | tr -d '\r')"
-if printf '%s' "$DIR" | grep -Eq 'puck-backups-[0-9a-f]{12}$'; then
-	pass "backup directory uses an unguessable name"
-else
-	fail "backup directory uses an unguessable name" "got '$DIR'"
-fi
-for guard in .htaccess web.config index.php; do
-	if wp eval "\$d = ( new Puck_Backup_Manager() )->get_backup_dir(); echo file_exists( trailingslashit( \$d ) . '$guard' ) ? 'yes' : 'no';" 2>/dev/null | grep -q yes; then
-		pass "guard file $guard written"
-	else
-		fail "guard file $guard written"
-	fi
-done
 
 echo
 echo "== $PASS passed, $FAIL failed =="
