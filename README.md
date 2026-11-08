@@ -33,7 +33,8 @@
 ## Prerequisites
 
 - WordPress 6.0+
-- PHP 7.4+
+- PHP 7.4+ (minimum; tested in CI)
+- Recommended: PHP 8.3+. PHP 7.4 reached end-of-life in November 2022 and is retained here only for legacy WordPress hosting — it is not recommended for production, and this plugin changes files and handles repository credentials, so an unmaintained interpreter is a real risk.
 - `openssl` extension (with `aes-256-gcm` supported — falls back to `aes-256-cbc` + Encrypt-then-MAC if unavailable)
 - `ZipArchive` extension (required for backups and archive validation; deployment aborts if unavailable)
 - `proc_open` enabled (only for the "Generic Git CLI" provider)

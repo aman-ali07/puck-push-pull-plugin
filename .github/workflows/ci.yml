@@ -42,8 +42,7 @@ jobs:
         run: composer test
 
   quality:
-    name: Coding standards and static analysis (baseline)
-    runs-on: ubuntu-latest
+    name: Coding standards and static analysis (baseline)    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -68,3 +67,45 @@ jobs:
       - name: PHPStan level 5
         run: composer analyse
         continue-on-error: true
+
+  php74:
+    name: PHP 7.4 compatibility (declared minimum)
+    # Pinned to 22.04 because PHP 7.4 is not installable on 24.04 (ubuntu-latest).
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up PHP 7.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '7.4'
+          extensions: openssl, zip
+          coverage: none
+          tools: composer:v2
+
+      # The header advertises `Requires PHP: 7.4`, so every file must at least
+      # parse there. This runs before any dependency install, on purpose.
+      - name: Check syntax on every PHP file
+        run: php tools/lint.php
+
+      # --ignore-platform-reqs because the dev tooling targets PHP 8.1+
+      # (PHPUnit 10). Only PHPCS and the smoke script run in this job, and
+      # neither needs PHPUnit, so the declared requirements are irrelevant here.
+      - name: Install dev dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress --ignore-platform-reqs
+
+      # Catches language constructs and PHP API usage newer than 7.4 that a
+      # syntax check alone cannot see (missing functions, new parameters).
+      - name: Scan for post-7.4 language and API usage
+        run: >-
+          php vendor/squizlabs/php_codesniffer/bin/phpcs
+          --standard=PHPCompatibilityWP
+          --runtime-set testVersion 7.4
+          --extensions=php
+          includes providers puck-push-pull.php uninstall.php
+
+      # Runtime evidence: loads the plugin and exercises the paths that need
+      # no WordPress. See tests/compat/php74-smoke.php.
+      - name: Run the PHP 7.4 runtime smoke check
+        run: php tests/compat/php74-smoke.php
