@@ -44,6 +44,31 @@ class Puck_Silent_Upgrader {
 	protected $validate_downloads = false;
 
 	/**
+	 * Entity type of the Puck-initiated upgrade in flight, or '' when none is.
+	 *
+	 * `upgrader_source_selection` fires for every plugin and theme install on the
+	 * site, so the staged-package check has to know whether the upgrade in
+	 * progress is the one this class started. Validating other people's installs
+	 * would make Puck the reason an unrelated package was rejected.
+	 *
+	 * @var string
+	 */
+	protected $staged_type = '';
+
+	/**
+	 * Rejection produced by the staged-package check, or null.
+	 *
+	 * It has to be captured here because `Plugin_Upgrader::upgrade()` returns
+	 * `$this->result` rather than the error `WP_Upgrader::run()` produced, and
+	 * `$this->result` is never set on that path — so the caller sees `false`, not
+	 * the reason. Without this the operator gets "no files were replaced" when the
+	 * real answer is "the package's internal structure is wrong".
+	 *
+	 * @var WP_Error|null
+	 */
+	protected $staged_error = null;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param Puck_Repository_Registry $registry       Repository registry.
@@ -63,13 +88,19 @@ class Puck_Silent_Upgrader {
 	 */
 	public function upgrade( $slug, $type = 'theme' ) {
 		$this->validate_downloads = true;
+		$this->staged_type        = $type;
+		$this->staged_error       = null;
 		add_filter( 'upgrader_pre_download', array( $this, 'validate_downloaded_package' ), 10, 1 );
+		add_filter( 'upgrader_source_selection', array( $this, 'validate_staged_source' ), 10, 4 );
 
 		try {
 			return $this->run_upgrade( $slug, $type );
 		} finally {
 			remove_filter( 'upgrader_pre_download', array( $this, 'validate_downloaded_package' ), 10 );
+			remove_filter( 'upgrader_source_selection', array( $this, 'validate_staged_source' ), 10 );
 			$this->validate_downloads = false;
+			$this->staged_type        = '';
+			$this->staged_error       = null;
 		}
 	}
 
@@ -95,6 +126,47 @@ class Puck_Silent_Upgrader {
 		}
 
 		return $reply;
+	}
+
+	/**
+	 * Rejects an unhealthy package while it is still staged.
+	 *
+	 * WordPress extracts into a temporary directory, applies this filter, and only
+	 * then moves the result over the live entity. Checking here means a package
+	 * with a nested wrapper directory or no entry file never becomes the live
+	 * entity at all — the site keeps running the version that was working, instead
+	 * of being restored from a snapshot after a window where it was broken.
+	 *
+	 * The move itself stays WordPress's: reimplementing `fs_rename()`'s
+	 * permissions and filesystem-method handling would trade a core-maintained
+	 * path for a local one. What this adds is the decision point WordPress does
+	 * not offer.
+	 *
+	 * @param string|WP_Error $source        Directory the package was extracted to.
+	 * @param string          $remote_source Remote source path (unused).
+	 * @param object          $upgrader      Upgrader instance (unused).
+	 * @param array           $hook_extra    Extra arguments about the install.
+	 * @return string|WP_Error Source directory, or an error to abort before the move.
+	 */
+	public function validate_staged_source( $source, $remote_source = '', $upgrader = null, $hook_extra = array() ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- signature mandated by the upgrader_source_selection filter.
+		if ( '' === $this->staged_type || is_wp_error( $source ) || ! is_string( $source ) ) {
+			return $source;
+		}
+
+		// `$hook_extra['type']` is the install type WordPress is performing. When
+		// it disagrees with ours, this is somebody else's upgrade and not ours to
+		// judge.
+		if ( isset( $hook_extra['type'] ) && $hook_extra['type'] !== $this->staged_type ) {
+			return $source;
+		}
+
+		$health = $this->check_entity_health( $source, $this->staged_type, 'before installation' );
+
+		if ( is_wp_error( $health ) ) {
+			$this->staged_error = $health;
+		}
+
+		return is_wp_error( $health ) ? $health : $source;
 	}
 
 	/**
@@ -194,6 +266,24 @@ class Puck_Silent_Upgrader {
 			$result      = $upgrader->upgrade( $plugin_file );
 		}
 
+		//
+		// A staged rejection happens before core moves the package over the live
+		// entity, so nothing was replaced and there is nothing to roll back — the
+		// site is still running the version that worked. Rolling back anyway would
+		// overwrite a healthy tree with a snapshot for no benefit, and would turn a
+		// clean refusal into a second filesystem operation that can itself fail.
+		//
+		if ( is_wp_error( $this->staged_error ) ) {
+			Puck_Audit_Logger::log(
+				$repo['id'],
+				Puck_Audit_Logger::ACTION_PULL,
+				Puck_Audit_Logger::STATUS_FAILED,
+				'Deployment rejected before installation: ' . $this->staged_error->get_error_message()
+			);
+
+			return $this->staged_error;
+		}
+
 		if ( is_wp_error( $result ) ) {
 			$this->rollback_failed_deploy( $repo, $backup_res, $result );
 
@@ -282,18 +372,48 @@ class Puck_Silent_Upgrader {
 			return new WP_Error( 'puck_deploy_unhealthy', 'Deployment reported success but the target directory does not exist.' );
 		}
 
+		return $this->check_entity_health( $dir, $type, 'after installation' );
+	}
+
+	/**
+	 * Checks that a directory holds a loadable plugin or theme.
+	 *
+	 * Shared by the staged check (before WordPress moves the package into place)
+	 * and the deployed check (afterwards), so both reject the same things for the
+	 * same reasons — a package that passes staging and fails installation would
+	 * otherwise be a contradiction nobody could debug.
+	 *
+	 * @param string $dir     Directory to inspect.
+	 * @param string $type    'theme' or 'plugin'.
+	 * @param string $context Where the directory is, for the message ('before installation', 'after installation').
+	 * @return true|WP_Error
+	 */
+	protected function check_entity_health( $dir, $type, $context ) {
+		if ( ! is_dir( $dir ) ) {
+			return new WP_Error(
+				'puck_deploy_unhealthy',
+				sprintf( 'The package was rejected %s: the expected directory is missing.', $context )
+			);
+		}
+
 		if ( 'theme' === $type ) {
 			$stylesheet = trailingslashit( $dir ) . 'style.css';
 
 			if ( ! is_readable( $stylesheet ) ) {
-				return new WP_Error( 'puck_deploy_unhealthy', 'Deployment reported success but the theme has no readable style.css.' );
+				return new WP_Error(
+					'puck_deploy_unhealthy',
+					sprintf( 'The package was rejected %s: the theme has no readable style.css.', $context )
+				);
 			}
 
-			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- reads the header block of a local file just validated as readable inside the deployed entity.
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- reads the header block of a local file just validated as readable inside the package directory.
 			$header = (string) file_get_contents( $stylesheet, false, null, 0, 8192 );
 
 			if ( ! preg_match( '/^[ \t\/*#@]*Theme Name:/mi', $header ) ) {
-				return new WP_Error( 'puck_deploy_unhealthy', 'Deployment reported success but style.css declares no Theme Name header.' );
+				return new WP_Error(
+					'puck_deploy_unhealthy',
+					sprintf( 'The package was rejected %s: style.css declares no Theme Name header.', $context )
+				);
 			}
 
 			return true;
@@ -302,7 +422,10 @@ class Puck_Silent_Upgrader {
 		$php_files = glob( trailingslashit( $dir ) . '*.php' );
 
 		if ( ! is_array( $php_files ) || empty( $php_files ) ) {
-			return new WP_Error( 'puck_deploy_unhealthy', 'Deployment reported success but the plugin contains no top-level PHP file.' );
+			return new WP_Error(
+				'puck_deploy_unhealthy',
+				sprintf( 'The package was rejected %s: the plugin contains no top-level PHP file.', $context )
+			);
 		}
 
 		return true;

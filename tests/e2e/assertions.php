@@ -144,4 +144,14 @@ foreach ( array( '.htaccess', 'web.config', 'index.php' ) as $puck_e2e_guard ) {
 	);
 }
 
+/*
+ * The background deploy queue is an option-backed class with no database of its
+ * own, so the only thing worth asserting here is that it loads and reads on this
+ * PHP version — its behaviour is covered by the deploy path and the unit suite.
+ */
+puck_e2e_assert(
+	class_exists( 'Puck_Deploy_Queue' ) && is_array( Puck_Deploy_Queue::jobs() ),
+	'the deploy queue loads and its job store is readable'
+);
+
 exit( 0 === $puck_e2e_failures ? 0 : 1 );
