@@ -184,7 +184,7 @@ class Puck_CLI {
 			$this->fail_wp_error( 'Deployment failed: ', $result );
 		}
 
-		$registry->update_status( $repo['id'], 'in_sync', '', 'CLI Pull & Deploy' );
+		$registry->update_status( $repo['id'], 'in_sync', 'CLI Pull & Deploy' );
 		WP_CLI::success( sprintf( 'Successfully deployed %s!', $slug ) );
 	}
 

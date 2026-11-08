@@ -27,6 +27,8 @@ final class SilentUpgraderTest extends TestCase {
 		Functions\when( 'sanitize_key' )->returnArg();
 		Functions\when( 'sanitize_text_field' )->returnArg();
 		Functions\when( 'sanitize_textarea_field' )->returnArg();
+		// The per-target operation lock calls wp_cache_delete() around its direct SQL.
+		Functions\when( 'wp_cache_delete' )->justReturn( true );
 		Functions\when( 'wp_json_encode' )->alias( 'json_encode' );
 		Functions\when( 'current_time' )->justReturn( '2026-11-06 12:00:00' );
 		Functions\when( 'get_current_user_id' )->justReturn( 0 );
@@ -86,8 +88,8 @@ final class SilentUpgraderTest extends TestCase {
 	 * @param string $dir Entity directory.
 	 * @return Puck_Repository_Registry
 	 */
-	private function registry_at( string $dir ) {
-		return new class( $dir ) extends \Puck_Repository_Registry {
+	private function registry_at( string $dir, array $states = array() ) {
+		return new class( $dir, $states ) extends \Puck_Repository_Registry {
 			/**
 			 * Entity directory.
 			 *
@@ -96,10 +98,26 @@ final class SilentUpgraderTest extends TestCase {
 			private $dir;
 
 			/**
-			 * @param string $dir Entity directory.
+			 * Revision states the repo reports.
+			 *
+			 * @var array
 			 */
-			public function __construct( $dir ) {
-				$this->dir = $dir;
+			private $states;
+
+			/**
+			 * Revisions the upgrader recorded.
+			 *
+			 * @var array
+			 */
+			public $revisions = array();
+
+			/**
+			 * @param string $dir    Entity directory.
+			 * @param array  $states Revision states.
+			 */
+			public function __construct( $dir, $states = array() ) {
+				$this->dir    = $dir;
+				$this->states = $states;
 			}
 
 			/**
@@ -108,11 +126,14 @@ final class SilentUpgraderTest extends TestCase {
 			 * @return array
 			 */
 			public function get_by_slug( $slug, $type = null ) {
-				return array(
-					'id'              => 'theme-' . $slug,
-					'type'            => null === $type ? 'theme' : $type,
-					'slug'            => $slug,
-					'last_commit_sha' => 'abc123',
+				return array_merge(
+					array(
+						'id'              => 'theme-' . $slug,
+						'type'            => null === $type ? 'theme' : $type,
+						'slug'            => $slug,
+						'last_commit_sha' => 'abc123',
+					),
+					$this->states
 				);
 			}
 
@@ -123,7 +144,62 @@ final class SilentUpgraderTest extends TestCase {
 			public function get_entity_path( array $repo ) {
 				return $this->dir;
 			}
+
+			/**
+			 * Records nothing: this double exists to isolate the upgrader from option
+			 * storage, and Brain Monkey has no `get_option` stub in these tests.
+			 *
+			 * @param string $id        Repository ID.
+			 * @param array  $revisions Revision states.
+			 * @return bool
+			 */
+			public function record_revisions( $id, array $revisions ) {
+				$this->revisions[] = $revisions;
+
+				return true;
+			}
 		};
+	}
+
+	/**
+	 * A deploy installs the remote branch head, which is not necessarily what this
+	 * install last pushed. Recording the pushed SHA as the deployed one made a
+	 * local push look like an up-to-date deploy and could hide a real update.
+	 */
+	public function test_deploy_records_the_remote_head_as_the_deployed_revision(): void {
+		$dir = sys_get_temp_dir() . '/puck-deployed-' . uniqid();
+		mkdir( $dir );
+		file_put_contents( $dir . '/style.css', "/*\nTheme Name: Demo\nVersion: 1.0.0\n*/\n" );
+
+		$backup = new class() extends \Puck_Backup_Manager {
+			/**
+			 * @param string $slug Slug.
+			 * @param string $type Entity type.
+			 * @return string
+			 */
+			public function create_snapshot( $slug, $type = 'theme' ) {
+				return '/tmp/puck-demo-theme.zip';
+			}
+		};
+
+		$registry = $this->registry_at(
+			$dir,
+			array(
+				'remote_head_sha'   => 'remote999',
+				'last_pushed_sha'   => 'pushed111',
+				'last_deployed_sha' => 'deployed111',
+			)
+		);
+
+		$result = ( new \Puck_Silent_Upgrader( $registry, $backup ) )->upgrade( 'demo-theme', 'theme' );
+
+		$this->assertTrue( $result );
+		$this->assertSame( 'remote999', trim( (string) file_get_contents( $dir . '/.gitcommit' ) ), 'The stamp must record what is on disk, not what was pushed.' );
+		$this->assertSame( array( array( 'deployed' => 'remote999' ) ), $registry->revisions, 'Only the deployed state may be recorded by a deploy.' );
+
+		unlink( $dir . '/style.css' );
+		unlink( $dir . '/.gitcommit' );
+		rmdir( $dir );
 	}
 
 	/**

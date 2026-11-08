@@ -281,10 +281,23 @@ class Puck_Rest_API {
 				'Pull failed: ' . $result->get_error_message()
 			);
 
+			// Contention is not a server fault: the request was fine, another run
+			// holds the target. 429 tells the client to retry instead of reporting
+			// a sync failure that never happened.
+			if ( 'puck_operation_locked' === $result->get_error_code() ) {
+				return new WP_REST_Response(
+					array(
+						'error'       => $result->get_error_message(),
+						'retry_after' => 60,
+					),
+					429
+				);
+			}
+
 			return new WP_REST_Response( array( 'error' => $result->get_error_message() ), 500 );
 		}
 
-		$this->registry->update_status( $repo_id, 'in_sync', '', 'Manually deployed from remote' );
+		$this->registry->update_status( $repo_id, 'in_sync', 'Manually deployed from remote' );
 
 		Puck_Audit_Logger::log(
 			$repo_id,

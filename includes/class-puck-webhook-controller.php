@@ -156,18 +156,24 @@ class Puck_Webhook_Controller {
 		delete_site_transient( 'update_themes' );
 		delete_site_transient( 'update_plugins' );
 
-		// Update repo record with new commit SHA.
+		// Record what the webhook actually told us: the remote branch head moved.
+		// This is not a deploy, and it is not something this install pushed, so it
+		// must not touch the pushed or deployed state.
 		if ( ! empty( $parsed['after_sha'] ) ) {
-			$this->registry->update_status( $repo_id, 'update_available', $parsed['after_sha'], 'Remote push detected' );
+			$this->registry->record_revisions( $repo_id, array( 'remote_head' => $parsed['after_sha'] ) );
+			$this->registry->update_status( $repo_id, 'update_available', 'Remote push detected' );
 		}
 
 		// 5. Trigger auto-deployment if enabled.
 		$deployed = false;
+		$busy     = false;
 		if ( ! empty( $repo['auto_deploy'] ) ) {
 			$upgrade_result = $this->upgrader->upgrade( $repo['slug'], $repo['type'] );
 			if ( ! is_wp_error( $upgrade_result ) ) {
 				$deployed = true;
-				$this->registry->update_status( $repo_id, 'in_sync', $parsed['after_sha'], 'Auto-deployed via Webhook' );
+				// Only the deploy state changes here; `upgrade()` records it, and the
+				// pushed state is untouched because this install did not push.
+				$this->registry->update_status( $repo_id, 'in_sync', 'Auto-deployed via Webhook' );
 
 				Puck_Audit_Logger::log(
 					$repo_id,
@@ -177,6 +183,8 @@ class Puck_Webhook_Controller {
 					$parsed['after_sha']
 				);
 			} else {
+				$busy = 'puck_operation_locked' === $upgrade_result->get_error_code();
+
 				Puck_Audit_Logger::log(
 					$repo_id,
 					Puck_Audit_Logger::ACTION_WEBHOOK,
@@ -192,6 +200,21 @@ class Puck_Webhook_Controller {
 				Puck_Audit_Logger::STATUS_SUCCESS,
 				sprintf( 'Webhook received: Update registered for %s (Auto-deploy disabled).', $repo['slug'] ),
 				$parsed['after_sha']
+			);
+		}
+
+		// Report contention as contention. A provider that receives 200 will not
+		// retry, so answering 200 for a deploy that never ran would silently drop
+		// the delivery; 429 tells it to come back after the other run finishes.
+		if ( $busy ) {
+			return new WP_REST_Response(
+				array(
+					'success'     => false,
+					'repo_id'     => $repo_id,
+					'error'       => 'Another sync operation is already running for this repository.',
+					'retry_after' => 60,
+				),
+				429
 			);
 		}
 

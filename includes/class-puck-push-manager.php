@@ -89,6 +89,34 @@ class Puck_Push_Manager {
 			return new WP_Error( 'puck_repo_not_found', 'Repository not found.' );
 		}
 
+		// Serialize per target: a push and a deploy of the same slug mutate the same
+		// files and the same baseline manifest, and interleaving them lets a push
+		// commit a tree that a concurrent deploy is halfway through replacing.
+		$lock = Puck_Operation_Lock::acquire( $repo_id, 'push' );
+		if ( is_wp_error( $lock ) ) {
+			Puck_Audit_Logger::log( $repo_id, Puck_Audit_Logger::ACTION_PUSH, Puck_Audit_Logger::STATUS_SKIPPED, 'Push skipped: ' . $lock->get_error_message() );
+
+			return $lock;
+		}
+
+		try {
+			return $this->push_locked( $repo, $repo_id, $message, $branch, $force );
+		} finally {
+			Puck_Operation_Lock::release( $repo_id, $lock );
+		}
+	}
+
+	/**
+	 * Runs the push while the target lock is held.
+	 *
+	 * @param array  $repo    Repository record.
+	 * @param string $repo_id Repository ID.
+	 * @param string $message Commit message.
+	 * @param string $branch   Target branch.
+	 * @param bool   $force    Bypass divergence check.
+	 * @return array|WP_Error
+	 */
+	protected function push_locked( array $repo, $repo_id, $message, $branch, $force ) {
 		if ( empty( $branch ) ) {
 			$branch = ! empty( $repo['branch'] ) ? $repo['branch'] : 'main';
 		}
@@ -101,10 +129,14 @@ class Puck_Push_Manager {
 		$dir = $this->registry->get_entity_path( $repo );
 
 		// 1. Check for remote divergence unless force is specified.
+		//
+		// Divergence compares what the provider reports as the branch head against
+		// the last SHA *this install* pushed. Comparing against a field that also
+		// recorded deploys meant a deploy could make the next push look divergent.
 		if ( ! $force ) {
 			$remote_commit = $provider->get_branch_commit( $repo, $branch );
 			if ( ! is_wp_error( $remote_commit ) && ! empty( $remote_commit['sha'] ) ) {
-				$last_known = ! empty( $repo['last_commit_sha'] ) ? $repo['last_commit_sha'] : '';
+				$last_known = ! empty( $repo['last_pushed_sha'] ) ? $repo['last_pushed_sha'] : '';
 				if ( ! empty( $last_known ) && $remote_commit['sha'] !== $last_known ) {
 					return new WP_Error(
 						'puck_divergence_conflict',
@@ -194,7 +226,18 @@ class Puck_Push_Manager {
 			);
 		}
 		$this->scanner->save_manifest( $repo_id, $new_sha, $current_tree );
-		$this->registry->update_status( $repo_id, 'in_sync', $new_sha, sprintf( 'Pushed %d changes', $delta['total_changes'] ) );
+		$this->registry->record_revisions(
+			$repo_id,
+			array(
+				'remote_head' => $new_sha,
+				'pushed'      => $new_sha,
+				// Pushing leaves the local tree identical to the pushed commit, so
+				// the deployed revision is now the same one. Recording it stops the
+				// update manager from offering this install its own commit.
+				'deployed'    => $new_sha,
+			)
+		);
+		$this->registry->update_status( $repo_id, 'in_sync', sprintf( 'Pushed %d changes', $delta['total_changes'] ) );
 
 		// Flush transients.
 		delete_transient( 'puck_update_' . $repo_id );

@@ -389,6 +389,11 @@ class Puck_Update_Manager {
 	 * @return string
 	 */
 	public function detect_installed_commit( array $repo ) {
+		if ( ! empty( $repo['last_deployed_sha'] ) ) {
+			return $repo['last_deployed_sha'];
+		}
+
+		// Legacy records predate the split and only carry `last_commit_sha`.
 		if ( ! empty( $repo['last_commit_sha'] ) ) {
 			return $repo['last_commit_sha'];
 		}

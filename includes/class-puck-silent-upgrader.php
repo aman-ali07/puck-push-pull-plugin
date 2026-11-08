@@ -131,6 +131,42 @@ class Puck_Silent_Upgrader {
 			return new WP_Error( 'puck_repo_not_found', sprintf( 'Repository entity %s not found in registry.', $slug ) );
 		}
 
+		//
+		// Serialize this target before touching a single file. A webhook deploy and
+		// a manual deploy of the same slug would otherwise both snapshot, both
+		// extract, and one would restore over the other's work mid-flight. The lock
+		// spans backup, upgrade, health check, and rollback because a rollback is
+		// just as mutating as the deploy that failed.
+		//
+		$lock = Puck_Operation_Lock::acquire( $repo['id'], 'deploy' );
+		if ( is_wp_error( $lock ) ) {
+			Puck_Audit_Logger::log(
+				$repo['id'],
+				Puck_Audit_Logger::ACTION_PULL,
+				Puck_Audit_Logger::STATUS_SKIPPED,
+				'Deployment skipped: ' . $lock->get_error_message()
+			);
+
+			return $lock;
+		}
+
+		try {
+			return $this->deploy_locked( $repo, $type );
+		} finally {
+			Puck_Operation_Lock::release( $repo['id'], $lock );
+		}
+	}
+
+	/**
+	 * Runs the deployment while the target lock is held.
+	 *
+	 * @param array  $repo Repository record.
+	 * @param string $type 'theme' or 'plugin'.
+	 * @return true|WP_Error
+	 */
+	protected function deploy_locked( array $repo, $type ) {
+		$slug = $repo['slug'];
+
 		// 1. Create pre-upgrade snapshot backup. Deployments fail closed: without
 		// a verified recovery point, overwriting production files is unsafe.
 		$backup_res = $this->backup_manager->create_snapshot( $slug, $type );
@@ -195,11 +231,16 @@ class Puck_Silent_Upgrader {
 			return $health;
 		}
 
-		// 3. Update stamp file (.gitcommit) and registry state.
+		// 3. Record the revision that is now on disk. A deploy installs whatever the
+		// update transient offered, which is the remote branch head — not the SHA
+		// this install last pushed. Legacy records have no `remote_head_sha`, so
+		// they fall back to the conflated field to keep behaviour unchanged.
+		$deployed_sha = ! empty( $repo['remote_head_sha'] ) ? $repo['remote_head_sha'] : ( ! empty( $repo['last_commit_sha'] ) ? $repo['last_commit_sha'] : '' );
+
 		$dir = $this->registry->get_entity_path( $repo );
-		if ( ! empty( $repo['last_commit_sha'] ) && is_dir( $dir ) ) {
+		if ( '' !== $deployed_sha && is_dir( $dir ) ) {
 			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- writes a plain stamp file next to the deployed entity; WP_Filesystem adds no capability handling for plugin-owned paths.
-			$stamp_written = file_put_contents( trailingslashit( $dir ) . '.gitcommit', $repo['last_commit_sha'] );
+			$stamp_written = file_put_contents( trailingslashit( $dir ) . '.gitcommit', $deployed_sha );
 			if ( false === $stamp_written ) {
 				Puck_Audit_Logger::log(
 					$repo['id'],
@@ -208,6 +249,8 @@ class Puck_Silent_Upgrader {
 					'Deploy succeeded but the local .gitcommit stamp could not be written; next remote check may re-offer the same version.'
 				);
 			}
+
+			$this->registry->record_revisions( $repo['id'], array( 'deployed' => $deployed_sha ) );
 		}
 
 		// 4. Invalidate caches.

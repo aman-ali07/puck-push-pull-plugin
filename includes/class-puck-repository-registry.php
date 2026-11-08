@@ -135,27 +135,53 @@ class Puck_Repository_Registry {
 		// Generate random 64-char webhook secret if not already set.
 		$webhook_secret = ! empty( $repo['webhook_secret'] ) ? $repo['webhook_secret'] : bin2hex( random_bytes( 32 ) );
 
+		//
+		// Revision state is split three ways because the tool was conflating facts:
+		// `last_commit_sha` was written both when this install pushed and when a
+		// remote commit was deployed, so "remote is ahead" and "we are out of date"
+		// could produce the same stored value. Legacy records only ever had one SHA,
+		// so it seeds every new field; from the next update onwards each state
+		// records only its own fact.
+		//
+		// The stored record is consulted as well as the incoming array: callers that
+		// update an existing repository do not always pass the legacy field back, and
+		// seeding from the input alone would silently blank the state on the first
+		// edit after upgrading.
+		//
+		$existing   = isset( $all[ $id ] ) && is_array( $all[ $id ] ) ? $all[ $id ] : array();
+		$legacy_sha = ! empty( $repo['last_commit_sha'] ) ? sanitize_text_field( $repo['last_commit_sha'] ) : '';
+
+		if ( '' === $legacy_sha && ! empty( $existing['last_commit_sha'] ) ) {
+			$legacy_sha = sanitize_text_field( $existing['last_commit_sha'] );
+		}
+
 		$normalized = array(
-			'id'              => $id,
-			'type'            => $type,
-			'slug'            => $slug,
-			'file'            => ! empty( $repo['file'] ) ? sanitize_text_field( $repo['file'] ) : '',
-			'name'            => ! empty( $repo['name'] ) ? sanitize_text_field( $repo['name'] ) : $repo['slug'],
-			'provider'        => ! empty( $repo['provider'] ) ? sanitize_key( $repo['provider'] ) : 'github',
-			'repo_url'        => ! empty( $repo['repo_url'] ) ? esc_url_raw( $repo['repo_url'] ) : '',
-			'owner'           => ! empty( $repo['owner'] ) ? sanitize_text_field( $repo['owner'] ) : '',
-			'repo_name'       => ! empty( $repo['repo_name'] ) ? sanitize_text_field( $repo['repo_name'] ) : '',
-			'branch'          => ! empty( $repo['branch'] ) ? sanitize_text_field( $repo['branch'] ) : 'main',
-			'channel'         => ( isset( $repo['channel'] ) && 'release' === $repo['channel'] ) ? 'release' : 'branch',
-			'encrypted_token' => $encrypted_token,
-			'webhook_secret'  => $webhook_secret,
-			'auto_deploy'     => ! empty( $repo['auto_deploy'] ),
-			'auto_push'       => ! empty( $repo['auto_push'] ),
-			'last_commit_sha' => ! empty( $repo['last_commit_sha'] ) ? sanitize_text_field( $repo['last_commit_sha'] ) : '',
-			'last_synced_at'  => ! empty( $repo['last_synced_at'] ) ? sanitize_text_field( $repo['last_synced_at'] ) : '',
-			'status'          => ! empty( $repo['status'] ) ? sanitize_key( $repo['status'] ) : 'in_sync',
-			'status_message'  => ! empty( $repo['status_message'] ) ? sanitize_text_field( $repo['status_message'] ) : '',
-			'metadata'        => isset( $repo['metadata'] ) && is_array( $repo['metadata'] ) ? $repo['metadata'] : array(),
+			'id'                => $id,
+			'type'              => $type,
+			'slug'              => $slug,
+			'file'              => ! empty( $repo['file'] ) ? sanitize_text_field( $repo['file'] ) : '',
+			'name'              => ! empty( $repo['name'] ) ? sanitize_text_field( $repo['name'] ) : $repo['slug'],
+			'provider'          => ! empty( $repo['provider'] ) ? sanitize_key( $repo['provider'] ) : 'github',
+			'repo_url'          => ! empty( $repo['repo_url'] ) ? esc_url_raw( $repo['repo_url'] ) : '',
+			'owner'             => ! empty( $repo['owner'] ) ? sanitize_text_field( $repo['owner'] ) : '',
+			'repo_name'         => ! empty( $repo['repo_name'] ) ? sanitize_text_field( $repo['repo_name'] ) : '',
+			'branch'            => ! empty( $repo['branch'] ) ? sanitize_text_field( $repo['branch'] ) : 'main',
+			'channel'           => ( isset( $repo['channel'] ) && 'release' === $repo['channel'] ) ? 'release' : 'branch',
+			'encrypted_token'   => $encrypted_token,
+			'webhook_secret'    => $webhook_secret,
+			'auto_deploy'       => ! empty( $repo['auto_deploy'] ),
+			'auto_push'         => ! empty( $repo['auto_push'] ),
+			'remote_head_sha'   => ! empty( $repo['remote_head_sha'] ) ? sanitize_text_field( $repo['remote_head_sha'] ) : $legacy_sha,
+			'last_pushed_sha'   => ! empty( $repo['last_pushed_sha'] ) ? sanitize_text_field( $repo['last_pushed_sha'] ) : $legacy_sha,
+			'last_deployed_sha' => ! empty( $repo['last_deployed_sha'] ) ? sanitize_text_field( $repo['last_deployed_sha'] ) : $legacy_sha,
+			// Deprecated: retained so older records and third-party readers keep
+			// working. It is seeded once into the split fields above and never
+			// written again, so new records can never re-conflate the states.
+			'last_commit_sha'   => $legacy_sha,
+			'last_synced_at'    => ! empty( $repo['last_synced_at'] ) ? sanitize_text_field( $repo['last_synced_at'] ) : '',
+			'status'            => ! empty( $repo['status'] ) ? sanitize_key( $repo['status'] ) : 'in_sync',
+			'status_message'    => ! empty( $repo['status_message'] ) ? sanitize_text_field( $repo['status_message'] ) : '',
+			'metadata'          => isset( $repo['metadata'] ) && is_array( $repo['metadata'] ) ? $repo['metadata'] : array(),
 		);
 
 		$all[ $id ] = $normalized;
@@ -195,19 +221,48 @@ class Puck_Repository_Registry {
 			return '';
 		}
 
-		return Puck_Secret_Vault::decrypt( (string) $repo['encrypted_token'] );
+		$token = Puck_Secret_Vault::decrypt( (string) $repo['encrypted_token'] );
+
+		//
+		// A stored payload that will not decrypt is not "no credentials" — it is
+		// "credentials exist but the key changed", which happens when the WordPress
+		// salts in wp-config.php are rotated. Both states produce an empty string,
+		// so the provider then answers with a bare 401 that tells the operator
+		// nothing about the cause. Say it once per repository per hour instead of
+		// on every request: the point is a diagnosable failure, not a log flood.
+		//
+		if ( '' === $token && isset( $repo['id'] ) ) {
+			$warning_key = 'puck_decrypt_warning_' . $repo['id'];
+
+			if ( ! get_transient( $warning_key ) ) {
+				set_transient( $warning_key, 1, HOUR_IN_SECONDS );
+
+				Puck_Audit_Logger::log(
+					$repo['id'],
+					Puck_Audit_Logger::ACTION_PUSH,
+					Puck_Audit_Logger::STATUS_SKIPPED,
+					'The stored access token could not be decrypted, so requests to this repository are unauthenticated. This happens when the WordPress salts in wp-config.php have changed. Re-enter the token for this repository, then run "wp puck test <slug>" to confirm access.'
+				);
+			}
+		}
+
+		return $token;
 	}
 
 	/**
 	 * Updates the current sync status for a repository.
 	 *
+	 * Revision state is deliberately *not* set here — it is recorded through
+	 * `record_revisions()`, which names which revision is being recorded. Passing
+	 * a SHA to a status update is how `last_commit_sha` came to mean both "what we
+	 * pushed" and "what is deployed".
+	 *
 	 * @param string $id Repository ID.
 	 * @param string $status Status ('in_sync', 'update_available', 'ahead', 'error').
-	 * @param string $commit_sha Optional commit SHA.
 	 * @param string $message Optional status note.
 	 * @return void
 	 */
-	public function update_status( $id, $status, $commit_sha = '', $message = '' ) {
+	public function update_status( $id, $status, $message = '' ) {
 		$repo = $this->get( $id );
 		if ( ! $repo ) {
 			return;
@@ -217,11 +272,52 @@ class Puck_Repository_Registry {
 		$repo['status_message'] = sanitize_text_field( $message );
 		$repo['last_synced_at'] = gmdate( 'c' );
 
-		if ( ! empty( $commit_sha ) ) {
-			$repo['last_commit_sha'] = sanitize_text_field( $commit_sha );
+		$this->save( $repo );
+	}
+
+	/**
+	 * Records one or more revision states for a repository.
+	 *
+	 * The three SHA states are genuinely different facts and are kept apart: the
+	 * remote branch head (what the provider reports), the last SHA this install
+	 * pushed, and the last SHA actually deployed to disk. Only the caller knows
+	 * which fact it just learned, so the key is named at every call site.
+	 *
+	 * The manifest hash is deliberately not tracked here: `puck_manifests` already
+	 * stores one row per repository with its `manifest_hash` and file tree, and a
+	 * second copy in the option would be a second source of truth.
+	 *
+	 * @param string $id        Repository ID.
+	 * @param array  $revisions Map of state key (remote_head|pushed|deployed) to value.
+	 * @return bool True when the repository was saved.
+	 */
+	public function record_revisions( $id, array $revisions ) {
+		$repo = $this->get( $id );
+		if ( ! $repo ) {
+			return false;
 		}
 
-		$this->save( $repo );
+		$fields = array(
+			'remote_head' => 'remote_head_sha',
+			'pushed'      => 'last_pushed_sha',
+			'deployed'    => 'last_deployed_sha',
+		);
+
+		foreach ( $fields as $key => $field ) {
+			if ( ! isset( $revisions[ $key ] ) ) {
+				continue;
+			}
+
+			$value = trim( sanitize_text_field( (string) $revisions[ $key ] ) );
+
+			if ( '' !== $value ) {
+				$repo[ $field ] = $value;
+			}
+		}
+
+		$repo['last_synced_at'] = gmdate( 'c' );
+
+		return (bool) $this->save( $repo );
 	}
 
 	/**
