@@ -25,6 +25,16 @@ KEEP=1 tests/e2e/run.sh
 docker compose -f tests/e2e/docker-compose.yml exec wordpress bash
 ```
 
+**The database and WordPress install live in a named volume that is destroyed on exit**
+unless `KEEP=1` is set. So after a normal run, any ad-hoc `wp` command fails with
+`This does not seem to be a WordPress installation` — there is no install to talk to.
+Bring the stack up first:
+
+```bash
+KEEP=1 tests/e2e/run.sh
+docker compose -f tests/e2e/docker-compose.yml run --rm --no-deps -T --entrypoint wp cli core version
+```
+
 Tear down, including the database volume:
 
 ```bash

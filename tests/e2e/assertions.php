@@ -92,8 +92,10 @@ $puck_e2e_row = array(
 );
 
 $wpdb->insert( $puck_e2e_events, $puck_e2e_row );
-$puck_e2e_first = (int) $wpdb->insert_id;
 
+// The second insert is expected to fail. WordPress logs it to the PHP error log
+// as "WordPress database error Duplicate entry …", which is the assertion
+// succeeding, not a fault in the plugin.
 $wpdb->insert( $puck_e2e_events, $puck_e2e_row );
 $puck_e2e_duplicate_rejected = ( 0 === (int) $wpdb->insert_id && '' !== (string) $wpdb->last_error );
 

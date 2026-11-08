@@ -2,7 +2,7 @@
 Contributors: aman-ali07
 Tags: git, deployment, github, gitlab, version control
 Requires at least: 6.0
-Tested up to: 6.0
+Tested up to: 7.1
 Requires PHP: 7.4
 Stable tag: 1.1.0
 License: GPLv2 or later
@@ -29,7 +29,7 @@ Puck Push & Pull connects a WordPress theme or plugin to a Git repository. Push 
 = Requirements =
 
 * WordPress 6.0 or later
-* PHP 7.4 or later
+* PHP 7.4 or later. PHP 8.3 or newer is recommended; PHP 7.4 is End of Life and is supported for legacy installations only.
 * The PHP `zip` extension (used for snapshots and package inspection)
 * The PHP `openssl` extension (used to encrypt stored tokens)
 * A Git provider account with a personal access token, or a server with the `git` binary on `PATH` for the generic driver
@@ -54,6 +54,12 @@ Automated deploys cannot display WordPress's FTP/SSH credential form, so the fil
 = I rotated my WordPress salts and my tokens stopped working =
 
 Stored tokens are encrypted with a key derived from the salts in `wp-config.php`. Rotating them makes previously stored tokens undecryptable. Re-enter the token for each repository after a rotation. Keep this in mind when migrating a site between hosts.
+
+= Which PHP versions are supported? =
+
+PHP 7.4 and newer. PHP 8.3 or newer is recommended for production, following WordPress recommendations.
+
+PHP 7.4 compatibility is maintained for legacy installations and verified with syntax analysis, PHPCompatibilityWP, and framework-free runtime smoke tests; the full unit suite requires PHP 8.1 or newer. PHP 7.4 no longer receives security updates, so supporting it is not a recommendation to run production sites on it. Note that WordPress core compatibility, this plugin's compatibility, and upstream security support are three separate questions.
 
 = Does this plugin contact any external service? =
 
