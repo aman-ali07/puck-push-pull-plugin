@@ -1,8 +1,10 @@
+# Repository paths here assume aman-ali07/Puck-Push-Pull. If the project is published
+# from a fresh repository (see DEC-004 on history), update both URLs.
 blank_issues_enabled: false
 contact_links:
   - name: Security vulnerability
-    url: https://github.com/OWNER/puck-push-pull/security/policy
+    url: https://github.com/aman-ali07/Puck-Push-Pull/security/policy
     about: Do not open a public issue for a security problem. Use the private channel in SECURITY.md.
   - name: How the plugin works
-    url: https://github.com/OWNER/puck-push-pull/blob/main/ARCHITECTURE.md
+    url: https://github.com/aman-ali07/Puck-Push-Pull/blob/main/ARCHITECTURE.md
     about: Component responsibilities, data flow, and the decisions behind them.

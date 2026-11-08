@@ -2,9 +2,10 @@
 
 ## Reporting a vulnerability
 
-**Do not open a public issue for a security problem.** Use GitHub's private
-vulnerability reporting on this repository (Security → Report a vulnerability), or email
-`SECURITY-CONTACT-PLACEHOLDER` if you prefer mail.
+**Do not open a public issue for a security problem.** Use GitHub's private vulnerability
+reporting on this repository — **Security → Report a vulnerability**
+(<https://github.com/aman-ali07/Puck-Push-Pull/security/advisories/new>). That channel is
+private to the maintainer and keeps the report, the discussion and the fix in one place.
 
 Include: the affected version, what an attacker gains, and the shortest reproduction you
 have. A proof of concept is welcome; a public pull request that demonstrates the exploit is
