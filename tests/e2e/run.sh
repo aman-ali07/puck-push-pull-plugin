@@ -63,6 +63,11 @@ if ! wp core is-installed >/dev/null 2>&1; then
 fi
 
 echo "== activating the plugin =="
+# Deactivate first so activation — and the dbDelta() run inside it — is always
+# exercised. Without this, a reused stack reports "already active" and the
+# activation path is silently skipped, which is the one thing this check exists
+# to prove.
+wp plugin deactivate puck-push-pull >/dev/null 2>&1 || true
 wp plugin activate puck-push-pull
 
 echo "== schema, upgrade path, and backup guards (inside WordPress) =="
@@ -82,6 +87,26 @@ if [ "$ASSERTIONS_CODE" = "0" ]; then
 	pass "in-container assertions (schema, idempotency, upgrade path, backup guards)"
 else
 	fail "in-container assertions" "assertion script exited $ASSERTIONS_CODE"
+fi
+
+echo "== deploy path (real Plugin_Upgrader) =="
+# The feature the plugin exists for, driven through WordPress's own upgrader
+# with local packages: a good deploy, then a broken package that must fail
+# closed and roll back. See tests/e2e/deploy-boot.php.
+#
+# The verdict is read from the summary line rather than the process exit code:
+# an earlier version trusted the exit status and reported this section as
+# passing while five of its checks were failing on screen.
+DEPLOY_LOG=$(mktemp)
+wp eval-file wp-content/plugins/puck-push-pull/tests/e2e/deploy-boot.php 2>&1 | sed 's/^/  /' | tee "$DEPLOY_LOG"
+DEPLOY_FAILURES=$(sed -n 's/.*DEPLOY_SUMMARY failures=//p' "$DEPLOY_LOG" | tail -1)
+rm -f "$DEPLOY_LOG"
+if [ -z "$DEPLOY_FAILURES" ]; then
+	fail "deploy path" "no summary line; the deploy checks did not finish"
+elif [ "$DEPLOY_FAILURES" = "0" ]; then
+	pass "deploy path (upgrade, health check, rollback)"
+else
+	fail "deploy path" "$DEPLOY_FAILURES deploy check(s) failed"
 fi
 
 echo "== CLI surface and exit codes =="

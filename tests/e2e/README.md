@@ -41,6 +41,32 @@ Tear down, including the database volume:
 docker compose -f tests/e2e/docker-compose.yml down --volumes
 ```
 
+## The deploy path
+
+`run.sh` also drives `Puck_Silent_Upgrader::upgrade()` against a real
+`Plugin_Upgrader` (`deploy-boot.php`), because that is the feature the plugin
+exists for and nothing else exercises it:
+
+1. a valid package deploys, the files go live, and `.gitcommit` is stamped;
+2. a package with a nested wrapper directory (no top-level PHP file) installs
+   "successfully" as far as WordPress is concerned, so the post-deploy health
+   check must reject it **and** the pre-deploy snapshot must be restored;
+3. the rollback is asserted in the audit log, since an invisible rollback is
+   not auditable;
+4. the rollback leaves the target in exact snapshot state, so the nested
+   directory the failed deploy added is gone afterwards.
+
+All 15 checks pass on WordPress 7.1.4 / PHP 8.2. Getting there required
+serving packages over HTTP (`file://` is rejected by `download_url()`),
+keeping the `update_plugins` transient alive (`wp_clean_plugins_cache( true )`
+deletes it), and re-asserting the fixture entry on every transient read because
+`Puck_Update_Manager` rewrites it.
+
+Packages are served over HTTP from the site's uploads directory via the
+`wordpress` service, so the real `download_url()` path runs. `file://` would
+not work: `download_url()` uses `wp_safe_remote_get()`, which rejects unsafe
+URLs.
+
 ## The declared floors: WordPress 6.0 on PHP 7.4
 
 The main stack proves behaviour on PHP 8.2 against current WordPress. It says
@@ -88,3 +114,18 @@ harness is correct.
 
 Assertions are `pass`/`fail` calls at the end of `run.sh`; the script exits
 non-zero if any `fail` fires, so it is safe to use as a release gate once green.
+
+## Reading WordPress core from inside the harness
+
+`Dockerfile.cli` builds the `cli` service from the web image and copies core to
+`/opt/wp-core`, so a check can read the source it is testing against:
+
+```bash
+docker compose run --rm --no-deps -T --entrypoint sh cli -c \
+  'sed -n "/public function upgrade( \$plugin/,/^\t}/p" /opt/wp-core/wp-admin/includes/class-plugin-upgrader.php'
+```
+
+That exists because guessing at core's behaviour cost three wrong theories. The
+real answer, read from `class-plugin-upgrader.php`, is that `upgrade()` returns
+**`false`** — not a `WP_Error` — when `$transient->response[$plugin]` is missing,
+which is precisely the silent no-op the deploy checks now catch.

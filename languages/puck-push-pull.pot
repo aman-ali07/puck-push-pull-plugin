@@ -1,0 +1,613 @@
+# Copyright (C) 2026 Harsh Trivedi
+# This file is distributed under the GPLv2 or later.
+msgid ""
+msgstr ""
+"Project-Id-Version: Puck Push & Pull 1.1.0\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/puck-push-pull\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"POT-Creation-Date: 2026-11-08T04:42:40+00:00\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"X-Generator: WP-CLI 2.12.0\n"
+"X-Domain: puck-push-pull\n"
+
+#. Plugin Name of the plugin
+#: puck-push-pull.php:3
+#: includes/class-puck-admin.php:104
+msgid "Puck Push & Pull"
+msgstr ""
+
+#. Plugin URI of the plugin
+#: puck-push-pull.php:4
+msgid "https://wordpress.org/plugins/puck-push-pull/"
+msgstr ""
+
+#. Description of the plugin
+#: puck-push-pull.php:5
+msgid "Multi-platform bidirectional Git synchronization engine for WordPress. Push and deploy themes and plugins across GitHub, GitLab, Bitbucket, Gitea, Azure DevOps, and AWS CodeCommit."
+msgstr ""
+
+#. Author of the plugin
+#: puck-push-pull.php:9
+msgid "Harsh Trivedi"
+msgstr ""
+
+#. Author URI of the plugin
+#: puck-push-pull.php:10
+msgid "https://harsh98trivedi.github.io/"
+msgstr ""
+
+#: includes/class-puck-admin.php:91
+msgid "Git Sync Studio"
+msgstr ""
+
+#: includes/class-puck-admin.php:105
+#: includes/class-puck-admin.php:159
+msgid "Puck Sync"
+msgstr ""
+
+#: includes/class-puck-admin.php:185
+msgid "ago"
+msgstr ""
+
+#: includes/class-puck-admin.php:185
+msgid "Never"
+msgstr ""
+
+#: includes/class-puck-admin.php:204
+msgid "Puck Sync Logo"
+msgstr ""
+
+#: includes/class-puck-admin.php:209
+msgid "Tracked"
+msgstr ""
+
+#: includes/class-puck-admin.php:216
+msgid "Updates"
+msgstr ""
+
+#: includes/class-puck-admin.php:226
+msgid "No Git repositories connected yet."
+msgstr ""
+
+#: includes/class-puck-admin.php:229
+#: includes/class-puck-admin.php:462
+msgid "Connect Repository"
+msgstr ""
+
+#: includes/class-puck-admin.php:246
+msgid "Update Ready"
+msgstr ""
+
+#: includes/class-puck-admin.php:250
+#: includes/class-puck-admin.php:398
+#: includes/class-puck-admin.php:582
+msgid "In Sync"
+msgstr ""
+
+#: includes/class-puck-admin.php:257
+msgid "Active Branch"
+msgstr ""
+
+#: includes/class-puck-admin.php:261
+msgid "Version"
+msgstr ""
+
+#: includes/class-puck-admin.php:266
+msgid "Commit Hash"
+msgstr ""
+
+#: includes/class-puck-admin.php:271
+msgid "Last Sync"
+msgstr ""
+
+#: includes/class-puck-admin.php:278
+msgid "Deploy latest commit from remote Git repository"
+msgstr ""
+
+#: includes/class-puck-admin.php:280
+#: includes/class-puck-admin.php:400
+msgid "Deploy Update"
+msgstr ""
+
+#: includes/class-puck-admin.php:280
+#: includes/class-puck-admin.php:401
+msgid "Deploy Latest"
+msgstr ""
+
+#: includes/class-puck-admin.php:282
+msgid "Open Push Studio to commit & push changes"
+msgstr ""
+
+#: includes/class-puck-admin.php:284
+#: includes/class-puck-admin.php:403
+#: includes/class-puck-admin.php:644
+msgid "Push Studio"
+msgstr ""
+
+#: includes/class-puck-admin.php:367
+msgid "Are you sure you want to remove this repository from Puck?"
+msgstr ""
+
+#: includes/class-puck-admin.php:368
+msgid "Deploy the latest remote commit to your site now?"
+msgstr ""
+
+#: includes/class-puck-admin.php:369
+msgid "Commit and push local changes to remote repository?"
+msgstr ""
+
+#: includes/class-puck-admin.php:370
+msgid "Roll back this theme/plugin to the previous backup snapshot?"
+msgstr ""
+
+#: includes/class-puck-admin.php:371
+msgid "Testing connection..."
+msgstr ""
+
+#: includes/class-puck-admin.php:372
+msgid "Deploying update..."
+msgstr ""
+
+#: includes/class-puck-admin.php:373
+msgid "Pushing to remote..."
+msgstr ""
+
+#: includes/class-puck-admin.php:374
+msgid "Checking updates..."
+msgstr ""
+
+#: includes/class-puck-admin.php:397
+msgid "Synced with Puck Sync"
+msgstr ""
+
+#: includes/class-puck-admin.php:399
+msgid "Update Available"
+msgstr ""
+
+#: includes/class-puck-admin.php:402
+msgid "Deploying..."
+msgstr ""
+
+#: includes/class-puck-admin.php:404
+msgid "Update deployed successfully!"
+msgstr ""
+
+#: includes/class-puck-admin.php:405
+msgid "Deployment failed"
+msgstr ""
+
+#: includes/class-puck-admin.php:418
+msgid "Unauthorized access."
+msgstr ""
+
+#: includes/class-puck-admin.php:449
+msgid "Multi-Platform Git Sync & Continuous Deployment for Themes & Plugins by"
+msgstr ""
+
+#: includes/class-puck-admin.php:456
+msgid "Check Remote Updates & Purge Cache"
+msgstr ""
+
+#: includes/class-puck-admin.php:458
+msgid "Check Updates & Purge Cache"
+msgstr ""
+
+#: includes/class-puck-admin.php:460
+msgid "Connect New Repository"
+msgstr ""
+
+#: includes/class-puck-admin.php:471
+msgid "Vault Encryption:"
+msgstr ""
+
+#: includes/class-puck-admin.php:472
+msgid "AES-256-GCM Active"
+msgstr ""
+
+#: includes/class-puck-admin.php:472
+msgid "AES-256-CBC Fallback"
+msgstr ""
+
+#: includes/class-puck-admin.php:476
+msgid "Plugin Updates Engine:"
+msgstr ""
+
+#: includes/class-puck-admin.php:477
+msgid "Active (Native Core & Silent)"
+msgstr ""
+
+#: includes/class-puck-admin.php:481
+msgid "Theme Updates Engine:"
+msgstr ""
+
+#: includes/class-puck-admin.php:482
+msgid "Active"
+msgstr ""
+
+#: includes/class-puck-admin.php:486
+msgid "Connected Trackers:"
+msgstr ""
+
+#. translators: %1$d: plugin count, %2$d: theme count.
+#: includes/class-puck-admin.php:489
+#, php-format
+msgid "%1$d Plugins, %2$d Themes"
+msgstr ""
+
+#: includes/class-puck-admin.php:498
+msgid "Tracked Repositories"
+msgstr ""
+
+#: includes/class-puck-admin.php:503
+#: includes/class-puck-admin.php:642
+msgid "Commit & Push Studio"
+msgstr ""
+
+#: includes/class-puck-admin.php:507
+msgid "Webhooks & Auto-Deploy"
+msgstr ""
+
+#: includes/class-puck-admin.php:511
+msgid "Audit & History"
+msgstr ""
+
+#: includes/class-puck-admin.php:515
+msgid "Settings & Vault"
+msgstr ""
+
+#: includes/class-puck-admin.php:527
+msgid "No Connected Repositories Yet"
+msgstr ""
+
+#: includes/class-puck-admin.php:528
+msgid "Connect your plugins (like Juliet Just Masks or custom plugins) or your active theme to GitHub, GitLab, Bitbucket, Gitea, or Azure DevOps to enable bidirectional continuous deployment."
+msgstr ""
+
+#: includes/class-puck-admin.php:530
+msgid "Connect Your First Plugin or Theme"
+msgstr ""
+
+#: includes/class-puck-admin.php:538
+msgid "All"
+msgstr ""
+
+#: includes/class-puck-admin.php:542
+msgid "Plugins"
+msgstr ""
+
+#: includes/class-puck-admin.php:546
+msgid "Themes"
+msgstr ""
+
+#: includes/class-puck-admin.php:577
+msgid "Plugin Update Available"
+msgstr ""
+
+#: includes/class-puck-admin.php:577
+msgid "Theme Update Available"
+msgstr ""
+
+#: includes/class-puck-admin.php:590
+#: includes/class-puck-admin.php:744
+msgid "Target Branch"
+msgstr ""
+
+#: includes/class-puck-admin.php:597
+msgid "Installed Version"
+msgstr ""
+
+#: includes/class-puck-admin.php:604
+msgid "Main Plugin File"
+msgstr ""
+
+#: includes/class-puck-admin.php:611
+msgid "Installed Commit"
+msgstr ""
+
+#: includes/class-puck-admin.php:617
+msgid "Auto-Deploy"
+msgstr ""
+
+#: includes/class-puck-admin.php:634
+msgid "Test Git Connection"
+msgstr ""
+
+#: includes/class-puck-admin.php:636
+msgid "Test Access"
+msgstr ""
+
+#: includes/class-puck-admin.php:638
+msgid "Pull & Deploy Latest Plugin"
+msgstr ""
+
+#: includes/class-puck-admin.php:638
+msgid "Pull & Deploy Latest Theme"
+msgstr ""
+
+#: includes/class-puck-admin.php:638
+#: includes/class-puck-admin.php:640
+msgid "Deploy Plugin"
+msgstr ""
+
+#: includes/class-puck-admin.php:638
+#: includes/class-puck-admin.php:640
+msgid "Deploy Theme"
+msgstr ""
+
+#: includes/class-puck-admin.php:647
+msgid "Configure Repository"
+msgstr ""
+
+#: includes/class-puck-admin.php:650
+msgid "Disconnect Repository"
+msgstr ""
+
+#: includes/class-puck-admin.php:675
+msgid "Select Target Entity"
+msgstr ""
+
+#: includes/class-puck-admin.php:695
+msgid "Please select or connect a plugin or theme to commit changes."
+msgstr ""
+
+#. translators: %s: repository name.
+#: includes/class-puck-admin.php:704
+#, php-format
+msgid "Outbound Commit Studio — %s"
+msgstr ""
+
+#. translators: %1$s: entity type, %2$s: slug, %3$s: branch name.
+#: includes/class-puck-admin.php:710
+#, php-format
+msgid "Committing changes from local %1$s \"%2$s\" directly to remote branch \"%3$s\"."
+msgstr ""
+
+#: includes/class-puck-admin.php:716
+msgid "Rescan Files"
+msgstr ""
+
+#: includes/class-puck-admin.php:724
+msgid "Scanning directory SHA-256 hashes against baseline manifest..."
+msgstr ""
+
+#: includes/class-puck-admin.php:733
+msgid "Commit Message"
+msgstr ""
+
+#: includes/class-puck-admin.php:738
+msgid "e.g. Added new webhook handler and fixed settings schema"
+msgstr ""
+
+#: includes/class-puck-admin.php:755
+msgid "Force Push (Bypass Divergence Guard)"
+msgstr ""
+
+#. translators: %s: entity type (Plugin or Theme).
+#: includes/class-puck-admin.php:765
+#, php-format
+msgid "Commit & Push %s to Remote"
+msgstr ""
+
+#: includes/class-puck-admin.php:780
+msgid "Continuous Deployment Webhooks"
+msgstr ""
+
+#: includes/class-puck-admin.php:781
+msgid "Configure these webhook endpoints in your Git provider repository settings to trigger automatic, instant deployment whenever code is pushed to your monitored branch."
+msgstr ""
+
+#: includes/class-puck-admin.php:798
+msgid "Monitored branch:"
+msgstr ""
+
+#: includes/class-puck-admin.php:798
+msgid "Auto-Deploy:"
+msgstr ""
+
+#: includes/class-puck-admin.php:798
+msgid "Active (Auto-Upgrades on Push)"
+msgstr ""
+
+#: includes/class-puck-admin.php:798
+msgid "Inactive"
+msgstr ""
+
+#: includes/class-puck-admin.php:803
+msgid "Payload URL"
+msgstr ""
+
+#: includes/class-puck-admin.php:806
+#: includes/class-puck-admin.php:814
+msgid "Copy"
+msgstr ""
+
+#: includes/class-puck-admin.php:811
+msgid "Secret Key (HMAC-SHA256)"
+msgstr ""
+
+#: includes/class-puck-admin.php:829
+msgid "Synchronization & Deployment History"
+msgstr ""
+
+#: includes/class-puck-admin.php:836
+msgid "Timestamp (UTC)"
+msgstr ""
+
+#: includes/class-puck-admin.php:837
+msgid "Entity"
+msgstr ""
+
+#: includes/class-puck-admin.php:838
+msgid "Action"
+msgstr ""
+
+#: includes/class-puck-admin.php:839
+msgid "Status"
+msgstr ""
+
+#: includes/class-puck-admin.php:840
+msgid "Commit SHA"
+msgstr ""
+
+#: includes/class-puck-admin.php:841
+msgid "Details"
+msgstr ""
+
+#: includes/class-puck-admin.php:842
+msgid "Actions"
+msgstr ""
+
+#: includes/class-puck-admin.php:849
+msgid "No activity logged yet."
+msgstr ""
+
+#: includes/class-puck-admin.php:868
+msgid "Rollback"
+msgstr ""
+
+#: includes/class-puck-admin.php:885
+msgid "Cryptographic Vault & Security Settings"
+msgstr ""
+
+#: includes/class-puck-admin.php:886
+msgid "Puck Push & Pull encrypts all Personal Access Tokens and App Passwords using authenticated AES-256-GCM encryption before storing them in the WordPress options table."
+msgstr ""
+
+#: includes/class-puck-admin.php:892
+msgid "AES-256-GCM Authenticated Encryption Active"
+msgstr ""
+
+#: includes/class-puck-admin.php:893
+msgid "Keys derived from AUTH_KEY, SECURE_AUTH_KEY, and LOGGED_IN_SALT. Tokens are never stored in plaintext."
+msgstr ""
+
+#: includes/class-puck-admin.php:900
+msgid "Pre-Update Backup Retention Count"
+msgstr ""
+
+#: includes/class-puck-admin.php:904
+msgid "Snapshots are saved to a protected, randomly named folder under wp-content/uploads/ before every deployment of themes and plugins."
+msgstr ""
+
+#: includes/class-puck-admin.php:916
+msgid "Connect Git Repository"
+msgstr ""
+
+#: includes/class-puck-admin.php:925
+msgid "Quick Setup: Pick an Installed Plugin or Theme"
+msgstr ""
+
+#: includes/class-puck-admin.php:928
+msgid "Installed Plugins"
+msgstr ""
+
+#: includes/class-puck-admin.php:935
+msgid "Installed Themes"
+msgstr ""
+
+#: includes/class-puck-admin.php:943
+msgid "Selecting an installed item fills the slug, name, and main file automatically."
+msgstr ""
+
+#: includes/class-puck-admin.php:948
+msgid "Entity Type"
+msgstr ""
+
+#: includes/class-puck-admin.php:950
+msgid "Plugin"
+msgstr ""
+
+#: includes/class-puck-admin.php:951
+msgid "Theme"
+msgstr ""
+
+#: includes/class-puck-admin.php:955
+msgid "Directory Slug"
+msgstr ""
+
+#: includes/class-puck-admin.php:964
+msgid "Main Plugin Entry File (Optional)"
+msgstr ""
+
+#: includes/class-puck-admin.php:968
+msgid "File inside the plugin directory containing \"Plugin Name:\". Auto-detected if left blank."
+msgstr ""
+
+#: includes/class-puck-admin.php:972
+msgid "Git Platform Provider"
+msgstr ""
+
+#: includes/class-puck-admin.php:987
+msgid "Owner / Org / Workspace"
+msgstr ""
+
+#: includes/class-puck-admin.php:993
+msgid "Repository Name / Slug"
+msgstr ""
+
+#: includes/class-puck-admin.php:1002
+#: includes/class-puck-update-manager.php:255
+msgid "Tracking Branch"
+msgstr ""
+
+#: includes/class-puck-admin.php:1008
+msgid "Update Channel"
+msgstr ""
+
+#: includes/class-puck-admin.php:1010
+msgid "Continuous (Every Commit on Branch)"
+msgstr ""
+
+#: includes/class-puck-admin.php:1011
+msgid "SemVer Releases (Git Tags Only)"
+msgstr ""
+
+#: includes/class-puck-admin.php:1017
+msgid "Personal Access Token / App Password"
+msgstr ""
+
+#: includes/class-puck-admin.php:1024
+msgid "Encrypted with AES-256-GCM. Requires repository read & write permissions."
+msgstr ""
+
+#: includes/class-puck-admin.php:1031
+msgid "Automatic Deployment on Push"
+msgstr ""
+
+#: includes/class-puck-admin.php:1032
+msgid "Silently update local plugin or theme whenever Webhook receives a push."
+msgstr ""
+
+#: includes/class-puck-admin.php:1043
+msgid "Test Connection"
+msgstr ""
+
+#: includes/class-puck-admin.php:1046
+msgid "Save & Track Repository"
+msgstr ""
+
+#. translators: 1: Git branch name
+#: includes/class-puck-update-manager.php:105
+#, php-format
+msgid "Git Synchronized via Puck Push & Pull (Branch: %1$s)."
+msgstr ""
+
+#: includes/class-puck-update-manager.php:252
+msgid "Git-managed plugin powered by Puck Push & Pull continuous deployment engine."
+msgstr ""
+
+#: includes/class-puck-update-manager.php:253
+msgid "Provider"
+msgstr ""
+
+#: includes/class-puck-update-manager.php:260
+msgid "View the complete commit history directly on your remote repository:"
+msgstr ""
+
+#: includes/class-puck-update-manager.php:262
+msgid "View Git Commits"
+msgstr ""

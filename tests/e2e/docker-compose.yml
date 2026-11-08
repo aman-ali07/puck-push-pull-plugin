@@ -33,7 +33,10 @@ services:
       - ../..:/var/www/html/wp-content/plugins/puck-push-pull
 
   cli:
-    image: wordpress:cli-php8.2
+    build:
+      context: .
+      dockerfile: Dockerfile.cli
+    image: puck-e2e-cli:php8.2
     depends_on:
       wordpress:
         condition: service_started

@@ -1,0 +1,23 @@
+# Adds WordPress core source to the CLI container.
+#
+# `wp eval-file` gives a real WordPress to run against, but not the source to
+# read: when a harness needs to know why core declined to install a package,
+# guessing from memory produces the wrong fix. This copies core into a separate
+# directory, keeping the running install untouched while making
+# `wp-admin/includes/class-plugin-upgrader.php` readable with grep.
+#
+# It builds on the web image (not the cli image) because only that image ships
+# the unpacked core at /usr/src/wordpress; the WordPress entrypoint replaces it
+# with the cli entrypoint below.
+FROM wordpress:php8.2-apache
+
+USER root
+RUN cp -a /usr/src/wordpress /opt/wp-core
+
+# The cli image's entrypoint is `wp`; the web image ships `docker-entrypoint.sh`,
+# so it is replaced explicitly to keep `wp` invocations identical.
+COPY --from=wordpress:cli-php8.2 /usr/local/bin/wp /usr/local/bin/wp
+COPY --from=wordpress:cli-php8.2 /usr/local/bin/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+
+ENTRYPOINT ["wp"]
+USER 33:33
