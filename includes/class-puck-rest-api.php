@@ -18,6 +18,13 @@ defined( 'ABSPATH' ) || exit;
 class Puck_Rest_API {
 
 	/**
+	 * Background deploy queue.
+	 *
+	 * @var Puck_Deploy_Queue
+	 */
+	protected $deploy_queue;
+
+	/**
 	 * Repository registry.
 	 *
 	 * @var Puck_Repository_Registry
@@ -52,17 +59,20 @@ class Puck_Rest_API {
 	 * @param Puck_Push_Manager        $push_manager  Push manager.
 	 * @param Puck_Silent_Upgrader     $upgrader      Silent upgrader.
 	 * @param Puck_Backup_Manager      $backup_manager Backup manager.
+	 * @param Puck_Deploy_Queue        $deploy_queue   Background deploy queue.
 	 */
 	public function __construct(
 		Puck_Repository_Registry $registry,
 		Puck_Push_Manager $push_manager,
 		Puck_Silent_Upgrader $upgrader,
-		Puck_Backup_Manager $backup_manager
+		Puck_Backup_Manager $backup_manager,
+		Puck_Deploy_Queue $deploy_queue
 	) {
 		$this->registry       = $registry;
 		$this->push_manager   = $push_manager;
 		$this->upgrader       = $upgrader;
 		$this->backup_manager = $backup_manager;
+		$this->deploy_queue   = $deploy_queue;
 	}
 
 	/**
@@ -150,6 +160,17 @@ class Puck_Rest_API {
 			)
 		);
 
+		// Queued background deployments.
+		register_rest_route(
+			$namespace,
+			'/jobs',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'api_get_jobs' ),
+				'permission_callback' => array( $this, 'check_admin_permission' ),
+			)
+		);
+
 		// Delete Repository.
 		register_rest_route(
 			$namespace,
@@ -159,6 +180,34 @@ class Puck_Rest_API {
 				'callback'            => array( $this, 'api_delete_repo' ),
 				'permission_callback' => array( $this, 'check_admin_permission' ),
 			)
+		);
+	}
+
+	/**
+	 * Returns the background deployment queue.
+	 *
+	 * The queue is the only place a webhook deploy's outcome is visible: the
+	 * webhook itself answers 202 before the upgrade runs, so without this the
+	 * operator would have no way to see that a queued deploy failed.
+	 *
+	 * @return WP_REST_Response
+	 */
+	public function api_get_jobs() {
+		$jobs = array_values( $this->deploy_queue->all() );
+
+		usort(
+			$jobs,
+			static function ( $a, $b ) {
+				return strcmp( (string) $b['updated_at'], (string) $a['updated_at'] );
+			}
+		);
+
+		return new WP_REST_Response(
+			array(
+				'success' => true,
+				'jobs'    => $jobs,
+			),
+			200
 		);
 	}
 

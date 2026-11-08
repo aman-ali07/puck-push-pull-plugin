@@ -75,6 +75,8 @@ Yes. Use the Gitea / Forgejo driver for those, or the generic Git CLI driver for
 * Push and pull for themes and plugins across eight Git providers.
 * Pre-deployment snapshots with automatic rollback on upgrade failure or an unloadable result.
 * Webhook receivers with per-provider signature verification and delivery deduplication.
+* Webhook deployments run on a background queue and answer `202`, so a slow upgrade cannot trigger a provider retry of work that is still succeeding.
+* Packages are validated while still staged, so a badly structured archive is refused before it replaces the live plugin or theme.
 * AES-256-GCM encryption for stored tokens, keyed from WordPress salts.
 * WP-CLI suite with meaningful exit codes, and a REST API guarded by `manage_options`.
 * Scheduled update checks and audit-log pruning.

@@ -60,6 +60,13 @@ final class Puck_Plugin {
 	public $silent_upgrader;
 
 	/**
+	 * Background deploy queue.
+	 *
+	 * @var Puck_Deploy_Queue
+	 */
+	public $deploy_queue;
+
+	/**
 	 * Update manager.
 	 *
 	 * @var Puck_Update_Manager
@@ -134,10 +141,11 @@ final class Puck_Plugin {
 		$this->backup_manager     = new Puck_Backup_Manager();
 		$this->folder_normalizer  = new Puck_Folder_Normalizer( $this->registry );
 		$this->silent_upgrader    = new Puck_Silent_Upgrader( $this->registry, $this->backup_manager );
+		$this->deploy_queue       = new Puck_Deploy_Queue( $this->registry, $this->silent_upgrader );
 		$this->update_manager     = new Puck_Update_Manager( $this->registry );
 		$this->push_manager       = new Puck_Push_Manager( $this->registry, $this->scanner );
-		$this->webhook_controller = new Puck_Webhook_Controller( $this->registry, $this->silent_upgrader );
-		$this->rest_api           = new Puck_Rest_API( $this->registry, $this->push_manager, $this->silent_upgrader, $this->backup_manager );
+		$this->webhook_controller = new Puck_Webhook_Controller( $this->registry, $this->deploy_queue );
+		$this->rest_api           = new Puck_Rest_API( $this->registry, $this->push_manager, $this->silent_upgrader, $this->backup_manager, $this->deploy_queue );
 		$this->admin              = new Puck_Admin( $this->registry, $this->push_manager, $this->update_manager );
 		$this->cron               = new Puck_Cron( $this->registry, $this->update_manager );
 
@@ -148,6 +156,7 @@ final class Puck_Plugin {
 		$this->folder_normalizer->register_hooks();
 		$this->update_manager->register_hooks();
 		$this->cron->register_hooks();
+		$this->deploy_queue->register_hooks();
 		add_action( 'init', array( $this, 'load_textdomain' ) );
 		$this->admin->register_hooks();
 

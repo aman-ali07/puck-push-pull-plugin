@@ -26,21 +26,21 @@ class Puck_Webhook_Controller {
 	protected $registry;
 
 	/**
-	 * Silent upgrader.
+	 * Background deploy queue.
 	 *
-	 * @var Puck_Silent_Upgrader
+	 * @var Puck_Deploy_Queue
 	 */
-	protected $upgrader;
+	protected $deploy_queue;
 
 	/**
 	 * Constructor.
 	 *
-	 * @param Puck_Repository_Registry $registry Repository registry.
-	 * @param Puck_Silent_Upgrader     $upgrader Silent upgrader.
+	 * @param Puck_Repository_Registry $registry     Repository registry.
+	 * @param Puck_Deploy_Queue        $deploy_queue Background deploy queue.
 	 */
-	public function __construct( Puck_Repository_Registry $registry, Puck_Silent_Upgrader $upgrader ) {
-		$this->registry = $registry;
-		$this->upgrader = $upgrader;
+	public function __construct( Puck_Repository_Registry $registry, Puck_Deploy_Queue $deploy_queue ) {
+		$this->registry     = $registry;
+		$this->deploy_queue = $deploy_queue;
 	}
 
 	/**
@@ -164,32 +164,32 @@ class Puck_Webhook_Controller {
 			$this->registry->update_status( $repo_id, 'update_available', 'Remote push detected' );
 		}
 
-		// 5. Trigger auto-deployment if enabled.
-		$deployed = false;
-		$busy     = false;
+		// 5. Queue auto-deployment if enabled.
+		//
+		// The provider is answered as soon as the delivery is authenticated and
+		// recorded. The upgrade itself — backup, extraction, health check, a
+		// possible rollback — can outlast a webhook timeout, and a provider that
+		// times out retries a delivery that was in fact succeeding, which is a
+		// duplicate deploy rather than a rescue. Queueing moves that decision to
+		// this plugin's own scheduler.
+		$queued = null;
 		if ( ! empty( $repo['auto_deploy'] ) ) {
-			$upgrade_result = $this->upgrader->upgrade( $repo['slug'], $repo['type'] );
-			if ( ! is_wp_error( $upgrade_result ) ) {
-				$deployed = true;
-				// Only the deploy state changes here; `upgrade()` records it, and the
-				// pushed state is untouched because this install did not push.
-				$this->registry->update_status( $repo_id, 'in_sync', 'Auto-deployed via Webhook' );
+			$queued = $this->deploy_queue->enqueue( $repo_id, $parsed['after_sha'], 'webhook' );
 
-				Puck_Audit_Logger::log(
-					$repo_id,
-					Puck_Audit_Logger::ACTION_WEBHOOK,
-					Puck_Audit_Logger::STATUS_SUCCESS,
-					sprintf( 'Webhook triggered auto-deployment to %s for commit %s.', $repo['slug'], $parsed['after_sha'] ),
-					$parsed['after_sha']
-				);
-			} else {
-				$busy = 'puck_operation_locked' === $upgrade_result->get_error_code();
-
+			if ( is_wp_error( $queued ) ) {
 				Puck_Audit_Logger::log(
 					$repo_id,
 					Puck_Audit_Logger::ACTION_WEBHOOK,
 					Puck_Audit_Logger::STATUS_FAILED,
-					'Auto-deployment failed: ' . $upgrade_result->get_error_message(),
+					'Auto-deployment could not be queued: ' . $queued->get_error_message(),
+					$parsed['after_sha']
+				);
+			} else {
+				Puck_Audit_Logger::log(
+					$repo_id,
+					Puck_Audit_Logger::ACTION_WEBHOOK,
+					Puck_Audit_Logger::STATUS_SUCCESS,
+					sprintf( 'Webhook queued auto-deployment of %s to %s.', $repo['slug'], $queued['target_sha'] ),
 					$parsed['after_sha']
 				);
 			}
@@ -203,18 +203,20 @@ class Puck_Webhook_Controller {
 			);
 		}
 
-		// Report contention as contention. A provider that receives 200 will not
-		// retry, so answering 200 for a deploy that never ran would silently drop
-		// the delivery; 429 tells it to come back after the other run finishes.
-		if ( $busy ) {
+		// 202: the delivery is accepted and will be deployed; the result is not
+		// known yet by design. Providers treat 2xx as delivered and stop retrying,
+		// which is correct here because the job is durable once queued.
+		if ( null !== $queued && ! is_wp_error( $queued ) ) {
 			return new WP_REST_Response(
 				array(
-					'success'     => false,
-					'repo_id'     => $repo_id,
-					'error'       => 'Another sync operation is already running for this repository.',
-					'retry_after' => 60,
+					'success'    => true,
+					'repo_id'    => $repo_id,
+					'queued'     => true,
+					'job_status' => $queued['status'],
+					'target_sha' => $queued['target_sha'],
+					'commit_sha' => $parsed['after_sha'],
 				),
-				429
+				202
 			);
 		}
 
@@ -222,7 +224,7 @@ class Puck_Webhook_Controller {
 			array(
 				'success'    => true,
 				'repo_id'    => $repo_id,
-				'deployed'   => $deployed,
+				'queued'     => false,
 				'commit_sha' => $parsed['after_sha'],
 			),
 			200

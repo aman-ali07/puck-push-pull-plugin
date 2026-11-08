@@ -233,10 +233,13 @@ $puck_deploy_uploads     = wp_upload_dir();
 $puck_deploy_base_url    = 'http://wordpress' . wp_make_link_relative( $puck_deploy_uploads['baseurl'] );
 $puck_deploy_zip_v2_name = 'puck-e2e-v2.zip';
 $puck_deploy_zip_bad_name = 'puck-e2e-bad.zip';
+$puck_deploy_zip_v3_name  = 'puck-e2e-v3.zip';
 $puck_deploy_zip_v2      = trailingslashit( $puck_deploy_uploads['basedir'] ) . $puck_deploy_zip_v2_name;
 $puck_deploy_zip_bad     = trailingslashit( $puck_deploy_uploads['basedir'] ) . $puck_deploy_zip_bad_name;
 $puck_deploy_v2_url      = $puck_deploy_base_url . '/' . $puck_deploy_zip_v2_name;
 $puck_deploy_bad_url     = $puck_deploy_base_url . '/' . $puck_deploy_zip_bad_name;
+$puck_deploy_zip_v3      = trailingslashit( $puck_deploy_uploads['basedir'] ) . $puck_deploy_zip_v3_name;
+$puck_deploy_v3_url      = $puck_deploy_base_url . '/' . $puck_deploy_zip_v3_name;
 
 /*
  * Preconditions. A missing extension must be reported as a harness problem,
@@ -340,9 +343,10 @@ puck_deploy_check(
 );
 
 /*
- * 4. A broken package: WordPress extracts it "successfully", so only the
- *    post-deploy health check can catch it — and the pre-deploy snapshot is the
- *    only way back. This is the whole reason "fail closed" is the design.
+ * 4. A broken package: it must be refused while still staged, so the live
+ *    entity is never replaced at all. This is the difference phase 2b makes —
+ *    before it, the only defence was noticing afterwards and restoring a
+ *    snapshot, which left a window where the site was broken.
  */
 puck_deploy_check(
 	puck_deploy_build_package( $puck_deploy_zip_bad, $puck_deploy_slug, '3.0.0', true ),
@@ -352,7 +356,8 @@ puck_deploy_offer_update( $puck_deploy_bad_url, $puck_deploy_plugin_file, '3.0.0
 // See the note above: keep the transient, refresh only the plugin cache.
 wp_clean_plugins_cache( false );
 
-$puck_deploy_bad_result = $puck_deploy_upgrader->upgrade( $puck_deploy_slug, 'plugin' );
+$puck_deploy_stamp_before = (string) file_get_contents( trailingslashit( $puck_deploy_dir ) . '.gitcommit' );
+$puck_deploy_bad_result   = $puck_deploy_upgrader->upgrade( $puck_deploy_slug, 'plugin' );
 
 puck_deploy_check(
 	is_wp_error( $puck_deploy_bad_result ) && 'puck_deploy_unhealthy' === $puck_deploy_bad_result->get_error_code(),
@@ -360,19 +365,95 @@ puck_deploy_check(
 	is_wp_error( $puck_deploy_bad_result ) ? 'got code ' . $puck_deploy_bad_result->get_error_code() : 'upgrade() reported success'
 );
 
+/*
+ * The message says which point rejected it. A regression that quietly moves the
+ * check back to after installation would still return the same error code, so
+ * the code alone cannot tell the two designs apart.
+ */
+puck_deploy_check(
+	is_wp_error( $puck_deploy_bad_result ) && false !== strpos( $puck_deploy_bad_result->get_error_message(), 'before installation' ),
+	'the unhealthy package is rejected before it replaces the live entity',
+	is_wp_error( $puck_deploy_bad_result ) ? $puck_deploy_bad_result->get_error_message() : 'upgrade() reported success'
+);
+
 $puck_deploy_after_bad = (string) file_get_contents( trailingslashit( $puck_deploy_dir ) . 'VERSION.txt' );
+$puck_deploy_stamp_bad = (string) file_get_contents( trailingslashit( $puck_deploy_dir ) . '.gitcommit' );
 
 puck_deploy_check(
 	'2.0.0' === $puck_deploy_after_bad,
-	'the failed deploy was rolled back to the 2.0.0 snapshot',
+	'the live entity still holds the version that was working',
 	"got '$puck_deploy_after_bad'"
 );
 
+puck_deploy_check(
+	$puck_deploy_stamp_before === $puck_deploy_stamp_bad,
+	'a refused package records no deployed revision',
+	"stamp changed from '$puck_deploy_stamp_before' to '$puck_deploy_stamp_bad'"
+);
+
 /*
- * 5. A rollback nobody can see is a rollback nobody can audit.
+ * 5. A refusal nobody can see is a refusal nobody can audit.
  */
 $puck_deploy_logs = $wpdb->prefix . 'puck_logs';
 $puck_deploy_row  = $wpdb->get_var(
+	$wpdb->prepare(
+		"SELECT message FROM {$puck_deploy_logs} WHERE message LIKE %s ORDER BY id DESC LIMIT 1",
+		'%rejected before installation%'
+	)
+);
+
+puck_deploy_check(
+	is_string( $puck_deploy_row ) && '' !== $puck_deploy_row,
+	'the staged refusal is recorded in the audit log',
+	'no audit row mentioning a staged refusal'
+);
+
+/*
+ * 6. Rollback still has to work for failures that happen *after* the move — a
+ *    disk error, or an entity that only breaks once installed. Simulated here by
+ *    deleting the plugin's entry file at the moment core finishes installing it,
+ *    which is exactly the state the post-deploy health check exists to catch.
+ */
+$puck_deploy_break_entry = static function ( $response ) use ( $puck_deploy_plugin_file ) {
+	$target = WP_PLUGIN_DIR . '/' . $puck_deploy_plugin_file;
+	if ( file_exists( $target ) ) {
+		unlink( $target );
+	}
+	return $response;
+};
+add_filter( 'upgrader_post_install', $puck_deploy_break_entry, 10, 1 );
+
+puck_deploy_check(
+	puck_deploy_build_package( $puck_deploy_zip_v3, $puck_deploy_slug, '3.0.0' ),
+	'built the 3.0.0 package'
+);
+puck_deploy_offer_update( $puck_deploy_v3_url, $puck_deploy_plugin_file, '3.0.0', '2.0.0' );
+wp_clean_plugins_cache( false );
+
+$puck_deploy_post_install_result = $puck_deploy_upgrader->upgrade( $puck_deploy_slug, 'plugin' );
+
+remove_filter( 'upgrader_post_install', $puck_deploy_break_entry, 10 );
+
+puck_deploy_check(
+	is_wp_error( $puck_deploy_post_install_result ) && 'puck_deploy_unhealthy' === $puck_deploy_post_install_result->get_error_code(),
+	'an entity that only breaks after installation is caught by the post-deploy check',
+	is_wp_error( $puck_deploy_post_install_result ) ? 'got code ' . $puck_deploy_post_install_result->get_error_code() : 'upgrade() reported success'
+);
+
+puck_deploy_check(
+	file_exists( WP_PLUGIN_DIR . '/' . $puck_deploy_plugin_file ),
+	'rollback restored the entry file the failed deploy removed'
+);
+
+$puck_deploy_after_rollback = (string) file_get_contents( trailingslashit( $puck_deploy_dir ) . 'VERSION.txt' );
+
+puck_deploy_check(
+	'2.0.0' === $puck_deploy_after_rollback,
+	'the rolled-back entity is the 2.0.0 snapshot, not the failed 3.0.0',
+	"got '$puck_deploy_after_rollback'"
+);
+
+$puck_deploy_rollback_row = $wpdb->get_var(
 	$wpdb->prepare(
 		"SELECT message FROM {$puck_deploy_logs} WHERE message LIKE %s ORDER BY id DESC LIMIT 1",
 		'%rolled back%'
@@ -380,7 +461,7 @@ $puck_deploy_row  = $wpdb->get_var(
 );
 
 puck_deploy_check(
-	is_string( $puck_deploy_row ) && '' !== $puck_deploy_row,
+	is_string( $puck_deploy_rollback_row ) && '' !== $puck_deploy_rollback_row,
 	'the rollback is recorded in the audit log',
 	'no audit row mentioning a rollback'
 );
@@ -394,7 +475,7 @@ puck_deploy_check(
  */
 puck_deploy_check(
 	! is_dir( trailingslashit( $puck_deploy_dir ) . $puck_deploy_slug ),
-	'rollback removed the directory the failed deploy added (exact snapshot state)'
+	'rollback left no directory the failed deploy had added (exact snapshot state)'
 );
 
 /*
@@ -425,6 +506,43 @@ $puck_deploy_lock_rows = $wpdb->get_var(
 puck_deploy_check( '0' === (string) $puck_deploy_lock_rows, 'no lock row is left behind after release' );
 
 /*
+ * Background queue, end to end. A webhook deploy now only enqueues work; the
+ * upgrade happens on the scheduled hook. Assert the whole path — queued,
+ * scheduled, run by the hook, and recorded as completed — because a queue that
+ * schedules nothing would look identical to a working one from the webhook's
+ * 202 response alone.
+ */
+$puck_deploy_queue = new Puck_Deploy_Queue( new Puck_Repository_Registry(), new Puck_Silent_Upgrader( new Puck_Repository_Registry(), new Puck_Backup_Manager() ) );
+$puck_deploy_job   = $puck_deploy_queue->enqueue( 'plugin-' . $puck_deploy_slug, 'queuedsha', 'webhook' );
+
+puck_deploy_check(
+	is_array( $puck_deploy_job ) && Puck_Deploy_Queue::STATUS_PENDING === $puck_deploy_job['status'],
+	'a webhook delivery is queued rather than deployed in the request'
+);
+
+puck_deploy_check(
+	false !== wp_next_scheduled( Puck_Deploy_Queue::HOOK_RUN, array( 'plugin-' . $puck_deploy_slug ) ),
+	'the queued deployment is scheduled, so it will actually run'
+);
+
+// Re-assert the offered package: every earlier deploy consumed and rewrote the
+// transient, and the worker reads it again.
+puck_deploy_offer_update( $puck_deploy_v2_url, $puck_deploy_plugin_file, '2.0.0', '1.0.0' );
+
+do_action( Puck_Deploy_Queue::HOOK_RUN, 'plugin-' . $puck_deploy_slug );
+
+$puck_deploy_ran = $puck_deploy_queue->get( 'plugin-' . $puck_deploy_slug );
+
+puck_deploy_check(
+	is_array( $puck_deploy_ran ) && Puck_Deploy_Queue::STATUS_COMPLETED === $puck_deploy_ran['status'],
+	'the scheduled worker performs the upgrade and records completion',
+	is_array( $puck_deploy_ran ) ? 'status=' . $puck_deploy_ran['status'] . ' error=' . $puck_deploy_ran['error'] : 'no job record'
+);
+
+delete_option( Puck_Deploy_Queue::OPTION_JOBS );
+wp_clear_scheduled_hook( Puck_Deploy_Queue::HOOK_RUN );
+
+/*
  * Cleanup, so a kept stack can be re-run without the fixture interfering.
  */
 $puck_deploy_registry->delete( 'plugin-' . $puck_deploy_slug );
@@ -433,6 +551,7 @@ $GLOBALS['puck_deploy_update_entry'] = null;
 $wpdb->query( $wpdb->prepare( "DELETE FROM {$puck_deploy_logs} WHERE repo_id = %s", 'plugin-' . $puck_deploy_slug ) );
 @unlink( $puck_deploy_zip_v2 );
 @unlink( $puck_deploy_zip_bad );
+@unlink( $puck_deploy_zip_v3 );
 remove_all_filters( 'http_request_args' );
 
 printf( "DEPLOY_SUMMARY failures=%d\n", (int) puck_deploy_failures() );

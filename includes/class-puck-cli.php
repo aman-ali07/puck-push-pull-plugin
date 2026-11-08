@@ -440,6 +440,59 @@ class Puck_CLI {
 
 		WP_CLI\Utils\format_items( $assoc_args['format'], $rows, array( 'Date', 'Repo', 'Action', 'Status', 'Operation', 'Commit', 'Message' ) );
 	}
+
+	/**
+	 * Shows the background deployment queue.
+	 *
+	 * Webhook deploys answer `202` before the upgrade runs, so this is the only
+	 * place an operator can see whether a queued deployment actually completed.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--format=<format>]
+	 * : Render output in a particular format.
+	 * ---
+	 * default: table
+	 * options:
+	 *   - table
+	 *   - json
+	 *   - csv
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp puck jobs
+	 *     wp puck jobs --format=json
+	 *
+	 * @subcommand jobs
+	 * @when after_wp_load
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Associative arguments.
+	 */
+	public function jobs( $args, $assoc_args ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- signature mandated by the WP-CLI command callback (args, assoc_args).
+		$jobs = Puck_Deploy_Queue::jobs();
+
+		if ( empty( $jobs ) ) {
+			WP_CLI::line( 'The deployment queue is empty.' );
+			return;
+		}
+
+		$rows = array();
+		foreach ( $jobs as $job ) {
+			$rows[] = array(
+				'Repo'     => $job['repo_id'],
+				'Status'   => $job['status'],
+				'Target'   => substr( (string) $job['target_sha'], 0, 8 ),
+				'Attempts' => $job['attempts'],
+				'Queued'   => $job['queued_at'],
+				'Ended'    => $job['ended_at'],
+				'Error'    => $job['error'],
+			);
+		}
+
+		WP_CLI\Utils\format_items( $assoc_args['format'], $rows, array( 'Repo', 'Status', 'Target', 'Attempts', 'Queued', 'Ended', 'Error' ) );
+	}
 }
 
 WP_CLI::add_command( 'puck', 'Puck_CLI' );

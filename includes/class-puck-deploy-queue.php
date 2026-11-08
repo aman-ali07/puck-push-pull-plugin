@@ -1,0 +1,301 @@
+<?php
+/**
+ * Background deploy queue for webhook-triggered deployments.
+ *
+ * @package Puck_Push_Pull
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Queues a webhook-triggered deployment instead of deploying inside the request.
+ *
+ * A webhook deploy used to run inline: the provider waited for the whole upgrade
+ * (backup, extraction, health check, possible rollback), and a provider with a
+ * short timeout would retry a delivery that was in fact still succeeding. Worse,
+ * two deliveries arriving together meant the second was answered `429` and the
+ * provider had to decide when to come back — a scheduling decision that belongs
+ * to this plugin, not to GitHub.
+ *
+ * The queue keeps one job per repository. That is deliberate: the operation lock
+ * already serializes per repository, and a repository only ever needs to reach
+ * the *newest* head. A second delivery for an already-pending job therefore
+ * updates the target revision and reuses the scheduled run instead of adding
+ * work, so a burst of five pushes deploys once, at the final commit.
+ *
+ * @package Puck_Push_Pull
+ */
+class Puck_Deploy_Queue {
+
+	/**
+	 * Option holding the job records, keyed by repository ID.
+	 */
+	const OPTION_JOBS = 'puck_deploy_jobs';
+
+	/**
+	 * Hook that performs a queued deployment.
+	 */
+	const HOOK_RUN = 'puck_run_deploy_job';
+
+	/** Job has been accepted but not started. */
+	const STATUS_PENDING = 'pending';
+
+	/** A worker is running the upgrade. */
+	const STATUS_RUNNING = 'running';
+
+	/** The upgrade finished and the site is on the target revision. */
+	const STATUS_COMPLETED = 'completed';
+
+	/** The upgrade failed; `error` explains why. */
+	const STATUS_FAILED = 'failed';
+
+	/**
+	 * How many times a contended job may be re-queued before giving up.
+	 *
+	 * Contention is not a failure — another deploy holds the lock — so it must
+	 * not consume the job's one chance. The cap exists so a lock that is never
+	 * released cannot spin forever.
+	 */
+	const MAX_ATTEMPTS = 5;
+
+	/**
+	 * Delay before retrying a contended job, in seconds.
+	 */
+	const RETRY_DELAY = 60;
+
+	/**
+	 * Job records kept before the oldest are dropped.
+	 *
+	 * Status is inspected by an operator after the fact; the audit log is the
+	 * durable record, so this only needs to be long enough to be useful.
+	 */
+	const MAX_JOBS = 50;
+
+	/**
+	 * Repository registry.
+	 *
+	 * @var Puck_Repository_Registry
+	 */
+	private $registry;
+
+	/**
+	 * Deployment executor.
+	 *
+	 * @var Puck_Silent_Upgrader
+	 */
+	private $upgrader;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param Puck_Repository_Registry $registry Repository registry.
+	 * @param Puck_Silent_Upgrader     $upgrader Deployment executor.
+	 */
+	public function __construct( Puck_Repository_Registry $registry, Puck_Silent_Upgrader $upgrader ) {
+		$this->registry = $registry;
+		$this->upgrader = $upgrader;
+	}
+
+	/**
+	 * Registers the worker hook.
+	 *
+	 * @return void
+	 */
+	public function register_hooks() {
+		add_action( self::HOOK_RUN, array( $this, 'handle_run' ) );
+	}
+
+	/**
+	 * Accepts a deployment for background execution.
+	 *
+	 * @param string $repo_id Repository ID.
+	 * @param string $sha     Target revision the provider reported.
+	 * @param string $source  Where the request came from ('webhook').
+	 * @return array|WP_Error Job record, or an error when the repository is unknown.
+	 */
+	public function enqueue( $repo_id, $sha, $source = 'webhook' ) {
+		$repo_id = sanitize_key( $repo_id );
+		$repo    = $this->registry->get( $repo_id );
+
+		if ( ! $repo ) {
+			return new WP_Error( 'puck_repo_not_found', __( 'Repository not found.', 'puck-push-pull' ) );
+		}
+
+		$jobs = $this->all();
+		$now  = current_time( 'mysql', true );
+		$sha  = sanitize_text_field( (string) $sha );
+
+		if ( isset( $jobs[ $repo_id ] ) && self::STATUS_PENDING === $jobs[ $repo_id ]['status'] ) {
+			// Coalesce: keep the single scheduled run, move it to the newer head.
+			$jobs[ $repo_id ]['target_sha'] = $sha;
+			$jobs[ $repo_id ]['updated_at'] = $now;
+			$this->save( $jobs );
+
+			return $jobs[ $repo_id ];
+		}
+
+		$jobs[ $repo_id ] = array(
+			'repo_id'    => $repo_id,
+			'slug'       => isset( $repo['slug'] ) ? $repo['slug'] : $repo_id,
+			'target_sha' => $sha,
+			'source'     => sanitize_key( $source ),
+			'status'     => self::STATUS_PENDING,
+			'attempts'   => 0,
+			'error'      => '',
+			'queued_at'  => $now,
+			'updated_at' => $now,
+			'started_at' => '',
+			'ended_at'   => '',
+		);
+
+		$this->save( $jobs );
+		$this->schedule( $repo_id, 0 );
+
+		return $jobs[ $repo_id ];
+	}
+
+	/**
+	 * Runs a queued deployment.
+	 *
+	 * @param string $repo_id Repository ID.
+	 * @return void
+	 */
+	public function handle_run( $repo_id ) {
+		$repo_id = sanitize_key( $repo_id );
+		$jobs    = $this->all();
+
+		if ( ! isset( $jobs[ $repo_id ] ) || self::STATUS_PENDING !== $jobs[ $repo_id ]['status'] ) {
+			return;
+		}
+
+		$repo = $this->registry->get( $repo_id );
+		if ( ! $repo || empty( $repo['type'] ) ) {
+			$jobs[ $repo_id ]['status']     = self::STATUS_FAILED;
+			$jobs[ $repo_id ]['error']      = 'The repository no longer exists.';
+			$jobs[ $repo_id ]['ended_at']   = current_time( 'mysql', true );
+			$jobs[ $repo_id ]['updated_at'] = $jobs[ $repo_id ]['ended_at'];
+			$this->save( $jobs );
+			return;
+		}
+
+		$jobs[ $repo_id ]['status']     = self::STATUS_RUNNING;
+		$jobs[ $repo_id ]['started_at'] = current_time( 'mysql', true );
+		$jobs[ $repo_id ]['updated_at'] = $jobs[ $repo_id ]['started_at'];
+		$this->save( $jobs );
+
+		$result = $this->upgrader->upgrade( $repo['slug'], $repo['type'] );
+
+		// Re-read: the upgrade may have written other repository records.
+		$jobs = $this->all();
+
+		if ( is_wp_error( $result ) && 'puck_operation_locked' === $result->get_error_code() ) {
+			$jobs[ $repo_id ]['attempts'] = (int) $jobs[ $repo_id ]['attempts'] + 1;
+
+			if ( $jobs[ $repo_id ]['attempts'] >= self::MAX_ATTEMPTS ) {
+				$jobs[ $repo_id ]['status'] = self::STATUS_FAILED;
+				$jobs[ $repo_id ]['error']  = __( 'Gave up waiting for another operation on this repository to finish.', 'puck-push-pull' );
+			} else {
+				// Still pending, not failed: the deploy was never attempted.
+				$jobs[ $repo_id ]['status'] = self::STATUS_PENDING;
+				$this->save( $jobs );
+				$this->schedule( $repo_id, self::RETRY_DELAY );
+				return;
+			}
+
+			$jobs[ $repo_id ]['ended_at']   = current_time( 'mysql', true );
+			$jobs[ $repo_id ]['updated_at'] = $jobs[ $repo_id ]['ended_at'];
+			$this->save( $jobs );
+			return;
+		}
+
+		$jobs[ $repo_id ]['ended_at']   = current_time( 'mysql', true );
+		$jobs[ $repo_id ]['updated_at'] = $jobs[ $repo_id ]['ended_at'];
+
+		if ( is_wp_error( $result ) ) {
+			$jobs[ $repo_id ]['status'] = self::STATUS_FAILED;
+			$jobs[ $repo_id ]['error']  = $result->get_error_message();
+		} else {
+			$jobs[ $repo_id ]['status'] = self::STATUS_COMPLETED;
+			$jobs[ $repo_id ]['error']  = '';
+		}
+
+		$this->save( $jobs );
+	}
+
+	/**
+	 * Returns a single job record.
+	 *
+	 * @param string $repo_id Repository ID.
+	 * @return array|null
+	 */
+	public function get( $repo_id ) {
+		$jobs = $this->all();
+
+		return isset( $jobs[ sanitize_key( $repo_id ) ] ) ? $jobs[ sanitize_key( $repo_id ) ] : null;
+	}
+
+	/**
+	 * Returns every job record, newest first.
+	 *
+	 * @return array<int, array>
+	 */
+	public function all() {
+		return self::jobs();
+	}
+
+	/**
+	 * Reads the job records without needing a constructed queue.
+	 *
+	 * The records are a single option, so an inspection surface (REST route,
+	 * `wp puck jobs`) should not have to build a registry and an upgrader just to
+	 * print them.
+	 *
+	 * @return array<int, array>
+	 */
+	public static function jobs() {
+		$jobs = get_option( self::OPTION_JOBS, array() );
+
+		return is_array( $jobs ) ? $jobs : array();
+	}
+
+	/**
+	 * Schedules the worker for a repository.
+	 *
+	 * A scheduled event is reused rather than duplicated when one already exists,
+	 * so coalescing does not leave a second run behind for the same job.
+	 *
+	 * @param string $repo_id Repository ID.
+	 * @param int    $delay   Seconds to wait before running.
+	 * @return void
+	 */
+	protected function schedule( $repo_id, $delay ) {
+		$args = array( $repo_id );
+
+		if ( false !== wp_next_scheduled( self::HOOK_RUN, $args ) ) {
+			return;
+		}
+
+		wp_schedule_single_event( time() + max( 0, (int) $delay ), self::HOOK_RUN, $args );
+	}
+
+	/**
+	 * Persists job records, dropping the oldest beyond the retention cap.
+	 *
+	 * @param array $jobs Job records keyed by repository ID.
+	 * @return void
+	 */
+	protected function save( array $jobs ) {
+		if ( count( $jobs ) > self::MAX_JOBS ) {
+			uasort(
+				$jobs,
+				static function ( $a, $b ) {
+					return strcmp( (string) $a['updated_at'], (string) $b['updated_at'] );
+				}
+			);
+
+			$jobs = array_slice( $jobs, count( $jobs ) - self::MAX_JOBS, null, true );
+		}
+
+		update_option( self::OPTION_JOBS, $jobs, false );
+	}
+}

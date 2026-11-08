@@ -13,6 +13,11 @@ global $wpdb;
 delete_option( 'puck_repositories' );
 delete_option( 'puck_settings' );
 delete_option( 'puck_db_version' );
+delete_option( 'puck_deploy_jobs' );
+
+// Unschedule the background deploy worker. A scheduled event that outlives the
+// plugin would fire against code that is no longer loaded.
+wp_clear_scheduled_hook( 'puck_run_deploy_job' );
 // `puck_backup_dir_token` is deliberately kept: the snapshot directory it names
 // is left on disk, and deleting the token would orphan those archives under a
 // name nothing can reconstruct.

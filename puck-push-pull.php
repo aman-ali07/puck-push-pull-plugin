@@ -36,6 +36,7 @@ require_once PUCK_PLUGIN_DIR . 'includes/class-puck-backup-manager.php';
 require_once PUCK_PLUGIN_DIR . 'includes/class-puck-folder-normalizer.php';
 require_once PUCK_PLUGIN_DIR . 'includes/class-puck-archive-sanitizer.php';
 require_once PUCK_PLUGIN_DIR . 'includes/class-puck-silent-upgrader.php';
+require_once PUCK_PLUGIN_DIR . 'includes/class-puck-deploy-queue.php';
 require_once PUCK_PLUGIN_DIR . 'includes/class-puck-update-manager.php';
 require_once PUCK_PLUGIN_DIR . 'includes/class-puck-push-manager.php';
 require_once PUCK_PLUGIN_DIR . 'includes/class-puck-webhook-controller.php';

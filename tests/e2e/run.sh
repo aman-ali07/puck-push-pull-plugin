@@ -111,6 +111,7 @@ fi
 
 echo "== CLI surface and exit codes =="
 wp puck status >/dev/null 2>&1 && pass "wp puck status exits 0" || fail "wp puck status exits 0"
+wp puck jobs >/dev/null 2>&1 && pass "wp puck jobs exits 0 (queue inspection surface)" || fail "wp puck jobs exits 0"
 set +e
 wp puck diff definitely-not-a-real-repo >/dev/null 2>&1
 CODE=$?
