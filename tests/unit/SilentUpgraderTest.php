@@ -182,6 +182,59 @@ final class SilentUpgraderTest extends TestCase {
 	}
 
 	/**
+	 * WordPress only documents `true` as success, but `WP_Upgrader::run()` can
+	 * return `false` and the plugin upgrader passes it through unchanged. An
+	 * end-to-end run against the real upgrader proved this path was reported as a
+	 * successful deploy: the files were untouched, yet `.gitcommit` was stamped
+	 * with a revision that was never written. A no-op must fail loudly.
+	 */
+	public function test_a_no_op_upgrade_is_not_reported_as_a_deploy(): void {
+		$dir = sys_get_temp_dir() . '/puck-noop-' . uniqid();
+		mkdir( $dir );
+
+		$backup = new class() extends \Puck_Backup_Manager {
+			/**
+			 * @var array
+			 */
+			public $restored = array();
+
+			/**
+			 * @param string $slug Slug.
+			 * @param string $type Entity type.
+			 * @return string
+			 */
+			public function create_snapshot( $slug, $type = 'theme' ) {
+				return '/tmp/puck-demo-theme.zip';
+			}
+
+			/**
+			 * @param string $backup_zip Snapshot path.
+			 * @param string $destination Target directory.
+			 * @return bool
+			 */
+			public function restore_snapshot( $backup_zip, $destination ) {
+				$this->restored[] = array( $backup_zip, $destination );
+
+				return true;
+			}
+		};
+
+		$GLOBALS['puck_test_upgrade_result'] = false;
+
+		$result = ( new \Puck_Silent_Upgrader( $this->registry_at( $dir ), $backup ) )->upgrade( 'demo-theme', 'theme' );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'puck_deploy_incomplete', $result->get_error_code() );
+		$this->assertCount( 1, $backup->restored, 'A deploy that replaced nothing must still restore the snapshot it took.' );
+
+		$row = $this->wpdb->inserts[0]['data'];
+		$this->assertSame( 'failed', $row['status'] );
+		$this->assertStringContainsString( 'rolled back', $row['message'] );
+
+		rmdir( $dir );
+	}
+
+	/**
 	 * When the rollback itself fails the operator must be told to intervene; a
 	 * silent failure here would leave a broken entity with no recovery point.
 	 */

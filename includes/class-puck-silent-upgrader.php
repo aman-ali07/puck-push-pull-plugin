@@ -164,6 +164,25 @@ class Puck_Silent_Upgrader {
 			return $result;
 		}
 
+		//
+		// WordPress only documents `true` as success, but `WP_Upgrader::run()` can
+		// also return `false` (a silent no-op such as a package URL that resolved
+		// to nothing) and `Plugin_Upgrader::upgrade()` passes that straight
+		// through. Treating anything other than `true` as success would stamp
+		// `.gitcommit` with a revision that was never written to disk and report a
+		// deploy that changed nothing, so the check is explicit.
+		//
+		if ( true !== $result ) {
+			$incomplete = new WP_Error(
+				'puck_deploy_incomplete',
+				'WordPress reported neither success nor an error for the package, so no files were replaced. The deploy was not applied.'
+			);
+
+			$this->rollback_failed_deploy( $repo, $backup_res, $incomplete );
+
+			return $incomplete;
+		}
+
 		// 2b. Post-deployment health check. WordPress decides success purely on
 		// extraction, so a package with the wrong internal structure (a nested
 		// wrapper directory, a missing entry file) installs "successfully" and
@@ -255,8 +274,9 @@ class Puck_Silent_Upgrader {
 	 * earlier is the only known-good state, so it is restored first.
 	 *
 	 * The original error is returned unchanged, so callers that match on its code
-	 * keep working. This restores files a failed deploy overwrote but cannot
-	 * remove files it added — exact-state restoration is tracked as TASK-12.
+	 * keep working. Because the restore promotes a staged tree over the target,
+	 * files the failed deploy added are gone afterwards too, so the target matches
+	 * the snapshot exactly (TASK-12).
 	 *
 	 * @param array    $repo       Repository record.
 	 * @param string   $backup_zip Snapshot path returned by create_snapshot().
