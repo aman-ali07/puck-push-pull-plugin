@@ -32,6 +32,8 @@ final class PushManagerTest extends TestCase {
 		Functions\when( 'sanitize_key' )->returnArg();
 		Functions\when( 'sanitize_text_field' )->returnArg();
 		Functions\when( 'sanitize_textarea_field' )->returnArg();
+		// The per-target operation lock calls wp_cache_delete() around its direct SQL.
+		Functions\when( 'wp_cache_delete' )->justReturn( true );
 		Functions\when( 'wp_json_encode' )->alias( 'json_encode' );
 		Functions\when( 'current_time' )->justReturn( '2026-11-06 12:00:00' );
 		Functions\when( 'get_current_user_id' )->justReturn( 0 );

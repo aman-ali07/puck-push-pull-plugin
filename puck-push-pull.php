@@ -28,6 +28,7 @@ define( 'PUCK_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 require_once PUCK_PLUGIN_DIR . 'includes/class-puck-secret-vault.php';
 require_once PUCK_PLUGIN_DIR . 'includes/class-puck-audit-logger.php';
 require_once PUCK_PLUGIN_DIR . 'includes/class-puck-webhook-event-store.php';
+require_once PUCK_PLUGIN_DIR . 'includes/class-puck-operation-lock.php';
 require_once PUCK_PLUGIN_DIR . 'includes/class-puck-cron.php';
 require_once PUCK_PLUGIN_DIR . 'includes/class-puck-repository-registry.php';
 require_once PUCK_PLUGIN_DIR . 'includes/class-puck-manifest-scanner.php';

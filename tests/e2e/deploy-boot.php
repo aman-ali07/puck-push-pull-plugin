@@ -398,6 +398,33 @@ puck_deploy_check(
 );
 
 /*
+ * Operation locking, against real MySQL. The unit tests only prove the SQL
+ * shape; this proves that the second caller actually loses the race in a real
+ * options table, and that a released lock is reacquirable.
+ */
+$puck_deploy_lock = Puck_Operation_Lock::acquire( 'plugin-' . $puck_deploy_slug, 'deploy' );
+puck_deploy_check( is_string( $puck_deploy_lock ), 'the operation lock can be acquired' );
+
+$puck_deploy_second = Puck_Operation_Lock::acquire( 'plugin-' . $puck_deploy_slug, 'deploy' );
+puck_deploy_check(
+	is_wp_error( $puck_deploy_second ) && 'puck_operation_locked' === $puck_deploy_second->get_error_code(),
+	'a second concurrent operation is rejected while the lock is held',
+	is_wp_error( $puck_deploy_second ) ? 'got ' . $puck_deploy_second->get_error_code() : 'the second acquire succeeded'
+);
+
+puck_deploy_check( true === Puck_Operation_Lock::release( 'plugin-' . $puck_deploy_slug, $puck_deploy_lock ), 'the lock can be released by its holder' );
+
+$puck_deploy_reacquired = Puck_Operation_Lock::acquire( 'plugin-' . $puck_deploy_slug, 'deploy' );
+puck_deploy_check( is_string( $puck_deploy_reacquired ), 'a released lock can be acquired again' );
+Puck_Operation_Lock::release( 'plugin-' . $puck_deploy_slug, $puck_deploy_reacquired );
+
+$puck_deploy_lock_rows = $wpdb->get_var(
+	$wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->options} WHERE option_name = %s", Puck_Operation_Lock::option_name( 'plugin-' . $puck_deploy_slug ) )
+);
+
+puck_deploy_check( '0' === (string) $puck_deploy_lock_rows, 'no lock row is left behind after release' );
+
+/*
  * Cleanup, so a kept stack can be re-run without the fixture interfering.
  */
 $puck_deploy_registry->delete( 'plugin-' . $puck_deploy_slug );

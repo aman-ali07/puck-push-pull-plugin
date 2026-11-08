@@ -17,6 +17,9 @@ class WpdbStub {
 	/** @var string */
 	public $prefix = 'wp_';
 
+	/** @var string */
+	public $options = 'wp_options';
+
 	/** @var int */
 	public $insert_id = 1;
 
@@ -31,6 +34,12 @@ class WpdbStub {
 
 	/** @var mixed */
 	public $get_var_result = null;
+
+	/** @var int Default return value for query(). */
+	public $query_result = 1;
+
+	/** @var array<int, int> Queued query() return values, consumed in order. */
+	public $query_results = array();
 
 	public function get_charset_collate(): string {
 		return 'DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci';
@@ -70,7 +79,22 @@ class WpdbStub {
 	 */
 	public function query( $query ) {
 		$this->queries[] = $query;
-		return 1;
+
+		if ( ! empty( $this->query_results ) ) {
+			return array_shift( $this->query_results );
+		}
+
+		return $this->query_result;
+	}
+
+	/**
+	 * Mirrors wpdb::esc_like().
+	 *
+	 * @param string $text Text to escape.
+	 * @return string
+	 */
+	public function esc_like( $text ) {
+		return addcslashes( (string) $text, '_%\\' );
 	}
 
 	/**

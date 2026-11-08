@@ -13,6 +13,8 @@ declare( strict_types=1 );
 define( 'ABSPATH', __DIR__ . '/fixtures/wp/' );
 define( 'PUCK_TESTS_DIR', __DIR__ );
 define( 'DAY_IN_SECONDS', 86400 );
+define( 'HOUR_IN_SECONDS', 3600 );
+define( 'MINUTE_IN_SECONDS', 60 );
 define( 'ARRAY_A', 'ARRAY_A' );
 define( 'WP_PLUGIN_DIR', ABSPATH . 'wp-content/plugins' );
 

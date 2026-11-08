@@ -21,6 +21,11 @@ delete_option( 'puck_db_version' );
 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- uninstall-time cleanup; option_name LIKE is only expressible as direct SQL and caching is irrelevant here.
 $wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE '_transient_puck_%' OR option_name LIKE '_transient_timeout_puck_%'" );
 
+// Purge per-repository operation locks. A lock left behind by an uninstall would
+// name a repository that no longer exists, and nothing would ever expire it.
+// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- uninstall-time cleanup of rows written outside the options API.
+$wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE 'puck\_lock\_%'" );
+
 // Drop custom tables.
 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- uninstall-time table removal; there is no core API for dropping custom tables.
 $wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}puck_logs" );
