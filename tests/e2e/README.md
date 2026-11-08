@@ -41,6 +41,29 @@ Tear down, including the database volume:
 docker compose -f tests/e2e/docker-compose.yml down --volumes
 ```
 
+## The declared floors: WordPress 6.0 on PHP 7.4
+
+The main stack proves behaviour on PHP 8.2 against current WordPress. It says
+nothing about the two claims in the plugin header — `Requires at least: 6.0`
+and `Requires PHP: 7.4` — because nothing else executes there.
+
+```bash
+bash tests/e2e/legacy.sh          # or: KEEP=1 bash tests/e2e/legacy.sh
+```
+
+That run asserts the container really is PHP 7.4 and WordPress 6.0 before
+testing anything, so a wrong image fails loudly instead of quietly proving the
+wrong interpreter. The plugin is then activated and the shared assertions in
+`assertions.php` run **inside the web container on PHP 7.4**.
+
+**Do not assert plugin behaviour through the `installer` service.** It is a
+modern WP-CLI used only for `core install`; running the plugin through it would
+report PHP 8.2 results as proof of the 7.4 floor. That is why
+`legacy-boot.php` exists.
+
+Tear down: `docker compose -f tests/e2e/docker-compose.legacy.yml down --volumes`.
+Its volume and port (8091) are separate from the 8.x stack.
+
 ## What it does not prove
 
 - **Provider sync.** Pushing, pulling, and deploying against GitHub, GitLab, and

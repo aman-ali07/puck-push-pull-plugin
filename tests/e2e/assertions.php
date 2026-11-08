@@ -16,8 +16,11 @@
  * @package Puck_Push_Pull
  */
 
-// Only meaningful inside WP-CLI; nothing else should include this file.
-defined( 'WP_CLI' ) || exit( 1 );
+// Only meaningful once WordPress is loaded. Under `wp eval-file` that happens
+// automatically; the legacy harness (tests/e2e/legacy-boot.php) loads it from
+// the PHP 7.4 web container, where WP-CLI is not installed and must not be
+// used — the point there is to run on 7.4, not on a modern interpreter.
+defined( 'ABSPATH' ) || exit( 1 );
 
 global $wpdb;
 
