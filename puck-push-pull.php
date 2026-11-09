@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name:       Puck Push & Pull
- * Plugin URI:        https://wordpress.org/plugins/puck-push-pull/
+ * Plugin URI:        https://github.com/aman-ali07/Puck-Push-Pull
  * Description:       Multi-platform bidirectional Git synchronization engine for WordPress. Push and deploy themes and plugins across GitHub, GitLab, Bitbucket, Gitea, Azure DevOps, and AWS CodeCommit.
  * Version:           1.1.0
  * Requires at least: 6.0
@@ -12,6 +12,21 @@
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain:       puck-push-pull
  * Domain Path:       /languages
+ *
+ * This file is part of Puck Push & Pull.
+ *
+ * Puck Push & Pull is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * Puck Push & Pull is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Puck Push & Pull. If not, see <https://www.gnu.org/licenses/>.
  *
  * @package           Puck_Push_Pull
  */
