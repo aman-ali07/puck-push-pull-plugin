@@ -10,7 +10,7 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 
 **Runtime version constant:** `PUCK_VERSION` = `1.1.0`
 **Plugin header:** `Version: 1.1.0` (aligned)
-**Database schema version:** `PUCK_DB_VERSION` = `1.1.0`
+**Database schema version:** `PUCK_DB_VERSION` = `1.1.1`
 
 ### Added
 
@@ -34,7 +34,7 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 - **Generic Git CLI webhook handling (fail closed):** `verify_webhook_signature()` previously returned `true` for **every** request, so any caller could trigger a deployment on a CLI-backed repository. It now returns `false`, and `parse_webhook_payload()` returns the full normalised envelope instead of a bare `array()`.
 - **Scheduled maintenance (ISSUE-13 / ISSUE-16):** `Puck_Cron` registers `puck_cron_check_updates` and `puck_cron_prune_logs`. Neither had ever been scheduled — the deactivator cleared a hook nothing created — so automatic update checks never ran, the `auto_sync_interval` setting had no effect, and the audit log grew without bound. Scheduling is asserted on `init` rather than in `activate()`, so already-active installs pick it up without reactivation; a changed interval clears and re-registers, and an unrecognised interval falls back to `hourly`.
 - **Deploys verify the result before claiming success (TASK-10 phase 2a):** WordPress reports success purely on extraction, so a package with the wrong internal structure installed "successfully" and left a broken entity live. A theme must now present a readable `style.css` with a `Theme Name` header, and a plugin must contain a top-level PHP file; otherwise the warm snapshot is restored and `puck_deploy_unhealthy` is returned.
-- **Translations actually load (ISSUE-15 / TASK-53):** `Domain Path: /languages` only applied to WordPress.org-distributed copies, so a self-hosted language pack did nothing. `load_textdomain()` now runs on `init`; the `.pot` remains outstanding.
+- **Translations actually load (ISSUE-15 / TASK-53):** `Domain Path: /languages` only applied to WordPress.org-distributed copies, so a self-hosted language pack did nothing. `load_textdomain()` now runs on `init`; the `.pot` ships in `languages/`.
 - **WP-CLI exit codes are now meaningful (ISSUE-18 / TASK-52):** `0` success, `1` system failure, `2` usage error, `3` divergence. `wp puck diff` used to exit `0` even when it printed drift, so it could never gate a pipeline.
 - **Backup archives are no longer fetchable by URL (TASK-61):** the snapshot directory carries a random per-installation token, because the previous guard was a bare `Deny from all` — an Apache 2.2-only directive rejected by 2.4, and ignored outright by nginx and IIS. `.htaccess` now covers both Apache versions behind `IfModule`, `web.config` covers IIS, `index.php` covers listing, and all guards are re-asserted on every access without overwriting an operator's own rules.
 - **Exact-state rollback (ISSUE-05 / TASK-12):** `restore_snapshot()` now unpacks into a sibling staging tree and promotes it into place, moving the live tree aside first so a failed promotion restores the original. Files added after the snapshot (including nested ones) no longer survive a rollback, so the target matches the snapshot exactly.
@@ -46,8 +46,9 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 
 ### Database migration
 
-- `puck_db_version` advances from `1.0.0` to `1.1.0`.
+- `puck_db_version` advances from `1.0.0` to `1.1.1`.
 - `wp_{prefix}puck_logs` adds three **nullable** columns (`correlation_id`, `actor`, `duration`) via idempotent `dbDelta`. Existing rows remain valid; no backfill required. Downgrading is safe because older code ignores the columns.
+- `wp_{prefix}puck_webhook_events` is created with a unique `(repo_id, payload_hash)` key so a retried webhook delivery cannot deploy twice.
 
 ### Release readiness (2026-11-10)
 
@@ -113,7 +114,7 @@ pinned where the failure was behavioral:
 ### Verification performed
 
 - `composer lint` (`tools/lint.php`) reports all 75 PHP files outside `vendor/` as syntax-clean.
-- Plugin boot smoke test executed with WordPress-function stubs: **7 providers registered**, `PUCK_VERSION=1.1.0`, `PUCK_DB_VERSION=1.1.0`, `Puck_Archive_Sanitizer` loaded.
+- Plugin boot smoke test executed with WordPress-function stubs: **7 providers registered**, `PUCK_VERSION=1.1.0`, `PUCK_DB_VERSION=1.1.1`, `Puck_Archive_Sanitizer` loaded.
 - Archive sanitizer exercised with real ZIPs: valid archive → `true`; `../../evil.php` → `puck_zip_unsafe_entry`; missing file → `puck_zip_missing`; `..`, absolute, Windows-drive, and null-byte paths rejected; `a/./b` and normal paths accepted.
 - **Unit suite executed clean:** 164 cases, 0 failures / 494 assertions (PHP 8.3.6). `composer cs` reports 0 errors / 0 warnings and `composer analyse` reports 0 errors. `composer` is not on `PATH` in that environment; the equivalent direct `vendor/bin/` invocations are documented in `AGENTS.md` §9.
 

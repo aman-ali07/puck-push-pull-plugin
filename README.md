@@ -97,13 +97,13 @@ repository. Existing installs are upgraded in place on `plugins_loaded` via idem
 
 ## Supported Git providers
 
-Seven drivers implement one provider interface. The two columns below are deliberately
+Seven drivers implement one provider interface. The two states below are deliberately
 separate, because "the code exists" and "someone has watched it talk to the real service" are
 different claims:
 
 | Provider | Driver | State |
 |---|---|---|
-| GitHub (.com & Enterprise Server) | `Puck_Provider_GitHub` | Implemented; **verified end-to-end** (push, webhook, deploy) |
+| GitHub (.com & Enterprise Server) | `Puck_Provider_GitHub` | Implemented; covered by contract tests, **no live round trip recorded** |
 | GitLab (.com & self-hosted) | `Puck_Provider_GitLab` | Implemented; covered by contract tests, **no live round trip recorded** |
 | Atlassian Bitbucket Cloud | `Puck_Provider_Bitbucket` | Implemented; covered by contract tests, **no live round trip recorded** |
 | Gitea & Forgejo | `Puck_Provider_Gitea` | Implemented; covered by contract tests, **no live round trip recorded** |
@@ -337,19 +337,18 @@ This section exists because a status table that only lists successes is not info
   rolled back to exact snapshot state.
 - Webhook idempotency and per-repository locking under real contention — five processes released
   at one shared instant, exactly one winner.
-- The declared PHP 7.4 / WordPress 6.0 floor, on that interpreter.
+- Activation, schema, idempotency, upgrade path and backup guards on the declared PHP 7.4 /
+  WordPress 6.0 floor, on that interpreter.
 - The built zip installing and activating on a clean WordPress with no source tree mounted.
 
 **Not verified, and should not be claimed:**
 
-- **No live provider API aside from GitHub has been exercised.** Contract tests pin request
-  shapes and error handling with mocked HTTP; they cannot prove a live service accepts them.
+- **No live provider API has been exercised.** Contract tests pin request shapes and error
+  handling with mocked HTTP; they cannot prove a live service accepts them.
 - **No multi-host concurrency.** Locking is proved for concurrent processes on one host against
   one database, not across servers.
 - **No screenshots or directory assets** — not built yet.
 - **PHP 8.4 / 8.5** — untested.
-- **CI has never run green on this repository** (a fork entitlement issue, not a workflow
-  defect). Every number above is local.
 
 ---
 
