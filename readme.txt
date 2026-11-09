@@ -24,7 +24,7 @@ Puck Push & Pull connects a WordPress theme or plugin to a Git repository. Push 
 
 **Supported providers:** GitHub, GitLab, Bitbucket, Gitea / Forgejo, Codeberg, Azure DevOps Repos, AWS CodeCommit, and a generic Git CLI driver for anything else reachable over SSH or HTTPS.
 
-**Also included:** an audit log with correlation IDs, a WP-CLI suite (`wp puck status`, `wp puck diff`, `wp puck push`, `wp puck deploy`, `wp puck logs`, `wp puck rollback`), and scheduled update checks with automatic log pruning.
+**Also included:** an audit log with correlation IDs, a WP-CLI suite (`wp puck status`, `wp puck diff`, `wp puck push`, `wp puck pull`, `wp puck logs`, `wp puck rollback`, `wp puck jobs`), and scheduled update checks with automatic log pruning.
 
 = Requirements =
 
