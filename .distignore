@@ -16,7 +16,17 @@ HANDOFF.md
 DECISION_LOG.md
 KNOWN_ISSUES.md
 WORKFLOW.md
-docs/internal/
+
+# Internal design documents — kept in the repository, not in the package.
+# readme.txt is the only documentation WordPress.org serves.
+API.md
+ARCHITECTURE.md
+DATABASE.md
+DEPLOYMENT.md
+DESIGN_SYSTEM.md
+TECH_STACK.md
+TESTING.md
+docs/
 
 # Developer tooling — never shipped
 composer.json
@@ -37,6 +47,7 @@ vendor/
 .gitattributes
 .gitignore
 .distignore
+.freebuff/
 *.zip
 *.tar
 *.tar.gz

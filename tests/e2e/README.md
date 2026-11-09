@@ -133,6 +133,50 @@ MariaDB cannot both win.
 Do not describe a release as end-to-end verified until the gaps above are closed
 by a disposable repository per provider.
 
+## Per-provider live verification
+
+This is the runbook for the gap above. It is manual on purpose: it needs a real
+token and a repository that can be thrown away, and no CI secret should be able
+to deploy to a live site.
+
+**Per driver, once per release:** create a private disposable repository, add it
+in the admin UI (or `wp puck`), then run all three steps. A driver counts as
+verified only when push, webhook and deploy all succeed against that repository.
+
+1. **Push.** Change one file in the installed theme/plugin, run `wp puck push <slug>`.
+   Expect the commit to exist on the tracked branch and the audit log to record it.
+2. **Webhook.** Push a second commit from the provider's side (or use its
+   "redeliver" action). Expect `202` from the webhook endpoint, a `webhook` audit
+   row, and then a deploy job that records completion.
+3. **Deploy.** Confirm the installed files match the pushed commit and that
+   `wp puck status <slug>` reports the new revision.
+
+The stored webhook secret is per repository; read it with
+`wp option get puck_repositories --format=json` and configure it in the
+provider's webhook settings.
+
+| Driver | API base | Webhook control |
+|---|---|---|
+| GitHub | `https://api.github.com`; Enterprise uses the URL in `metadata.enterprise_url` | `X-Hub-Signature-256: sha256=<HMAC-SHA256>` |
+| GitLab | `https://gitlab.com/api/v4`; self-hosted uses `metadata.enterprise_url` | `X-Gitlab-Token: <secret>` |
+| Bitbucket | `https://api.bitbucket.org/2.0` | `?secret_key=<secret>` or `X-Hook-Secret: <secret>` |
+| Gitea | `<instance>/api/v1` | `X-Gitea-Signature` (or `X-Forgejo-Signature`), HMAC-SHA256 hex |
+| Codeberg | `https://codeberg.org/api/v1` | Same as Gitea |
+| Azure DevOps | `https://dev.azure.com/{org}/{project}/_apis/git` | `Authorization: Basic base64(":" + secret)` or `X-Azure-Signature: <secret>` |
+| AWS CodeCommit | SigV4 against `metadata.region` | SNS notification; the driver verifies Amazon's RSA signature |
+
+Record the outcome so "implemented" and "verified" stay distinguishable:
+
+| Driver | Date | WordPress / PHP | Result | Notes |
+|---|---|---|---|---|
+| GitHub |  |  |  |  |
+| GitLab |  |  |  |  |
+| Bitbucket |  |  |  |  |
+| Gitea |  |  |  |  |
+| Codeberg |  |  |  |  |
+| Azure DevOps |  |  |  |  |
+| AWS CodeCommit |  |  |  |  |
+
 ## Status
 
 **Executed and green.** The 8.x stack ran `== 7 passed, 0 failed ==` (47 `ok`

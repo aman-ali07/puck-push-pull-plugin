@@ -14,13 +14,13 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 
 ### Added
 
-- **Unit test suite** (`tests/unit/`, 7 files) using PHPUnit 10.5 + Brain Monkey, with a custom WordPress bootstrap, `$wpdb` double, and upgrader fixtures. Dev-only `composer.json` / `phpunit.xml`; runtime remains dependency-free.
+- **Unit test suite** (`tests/unit/`, 20 files) using PHPUnit 10.5 + Brain Monkey, with a custom WordPress bootstrap, `$wpdb` double, and upgrader fixtures. Dev-only `composer.json` / `phpunit.xml`; runtime remains dependency-free.
 - **Archive safety validation** (`Puck_Archive_Sanitizer`): rejects `..` segments, absolute POSIX/Windows paths, null bytes, symlinks, >10,000 entries, and >100 MB uncompressed packages. Wired through `upgrader_pre_download` only during Puck-initiated upgrades (`Puck_Silent_Upgrader::$validate_downloads` + `finally` cleanup).
 - **Audit metadata:** `puck_logs` gains `correlation_id` (UUID v4, generated per log record unless the caller supplies one), `actor` (user ID), and `duration` (decimal seconds). `Puck_Audit_Logger::new_correlation_id()` added.
 - **Schema upgrade path:** `Puck_Activator::maybe_upgrade()` runs `dbDelta` on `plugins_loaded` when `puck_db_version` differs from `PUCK_DB_VERSION`.
 - **`Puck_Manifest_Scanner::find_oversized_files()`** to detect `LARGE_FILE:` markers before push.
-- **Provider contract test suite** (`tests/unit/ProviderContractTest.php`, 39 cases): pins driver identity and ID uniqueness, webhook payload normalisation for all 8 drivers, and constant-time webhook signature verification, for every shipped provider.
-- **Cross-platform contributor tooling:** Composer scripts (`composer lint`, `test`, `cs`, `analyse`), `tools/lint.php` (shell-free `php -l` runner), committed `composer.lock`, LF enforcement via `.gitattributes`, `.phpcs.xml.dist`, `phpstan.neon`, and a GitHub Actions matrix (Ubuntu/macOS/Windows × PHP 8.1–8.3).
+- **Provider contract test suite** (`tests/unit/ProviderContractTest.php`, 39 cases): pins driver identity and ID uniqueness, webhook payload normalisation for all seven registered drivers, and constant-time webhook signature verification, for every shipped provider.
+- **Cross-platform contributor tooling:** Composer scripts (`composer lint`, `test`, `cs`, `analyse`), `tools/lint.php` (shell-free `php -l` runner), committed `composer.lock`, LF enforcement via `.gitattributes`, `.phpcs.xml.dist`, `phpstan.neon`, and a GitHub Actions matrix (Ubuntu/Windows × PHP 8.1–8.3, plus a PHP 7.4 syntax job and a gating quality job).
 - **Open-source project files:** `LICENSE` (GPLv2) and `CONTRIBUTING.md`.
 
 ### Fixed
@@ -104,6 +104,11 @@ pinned where the failure was behavioral:
 - **`api_save_repo()` reports duplicate targets as `409`** instead of a false success.
 - **`Puck_Audit_Logger::get_recent()`** emits valid SQL when filtering by status alone.
 - **CI quality jobs are gating** — PHPCS and PHPStan are no longer `continue-on-error`.
+- **The distributable no longer ships internal material.** `.distignore` now excludes `.freebuff/`, the
+  seven design documents (`API`, `ARCHITECTURE`, `DATABASE`, `DEPLOYMENT`, `DESIGN_SYSTEM`, `TECH_STACK`,
+  `TESTING`), and all of `docs/`. The release gate enforces the same list, and CI asserts the shape of
+  the archive (no `*.md`, no `.freebuff/`) instead of matching a hand-maintained name list that had
+  already gone stale.
 
 ### Verification performed
 

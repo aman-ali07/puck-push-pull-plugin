@@ -52,6 +52,10 @@ GitHub is verified end to end: push, webhook delivery and deploy against a real 
 The live theme or plugin is snapshotted before the install starts. A package with the wrong internal structure is refused before it replaces anything, so the site keeps running the version that worked. If an install completes but the result is unloadable, the snapshot is restored from a staged copy, which returns the directory to exactly its previous state — files added by the failed deploy are removed. A deployment that produced nothing usable is reported as a failure, never as a success.
 
 
+= Do webhook deploys run immediately? =
+
+The delivery is accepted immediately, but the deploy is queued and executed by WP-Cron (`puck_run_deploy_job`). On a low-traffic site, or one that defines `DISABLE_WP_CRON`, that means a push can arrive and the deploy waits until cron next runs. For prompt deployments, add a system cron job that calls `wp cron event run --due-now`.
+
 = Where are the pre-deployment backups stored? =
 
 In the uploads directory, under a randomly named folder (`puck-backups-<token>`). The name is unpredictable by design, and the folder contains `.htaccess`, `web.config`, and `index.php` guards. On servers that ignore those files (nginx, IIS without URL rewrite, or Apache with `AllowOverride None`), the unguessable folder name is what protects the archives, so do not rename it. The retention count is configurable in settings.
@@ -81,7 +85,7 @@ Yes. Use the Gitea / Forgejo driver for those, or point the GitHub, GitLab, or G
 == Changelog ==
 
 = 1.1.0 =
-* Push and pull for themes and plugins across eight Git providers.
+* Push and pull for themes and plugins across seven Git providers.
 * Pre-deployment snapshots with automatic rollback on upgrade failure or an unloadable result.
 * Webhook receivers with per-provider signature verification and delivery deduplication.
 * Webhook deployments run on a background queue and answer `202`, so a slow upgrade cannot trigger a provider retry of work that is still succeeding.

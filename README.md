@@ -125,7 +125,7 @@ Everything is configured from the admin UI. Per-repository settings:
 | Entity type | `theme` or `plugin` |
 | Directory slug | The installed directory name, e.g. `my-theme` |
 | Main plugin file | Optional; auto-detected when blank |
-| Provider | One of the eight above |
+| Provider | One of the seven above |
 | Owner / organization | Repository owner or workspace |
 | Repository name | Repository slug |
 | Tracking branch | Default `main` |

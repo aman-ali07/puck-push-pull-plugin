@@ -283,6 +283,15 @@ $puck_gate_must_not_ship = array(
 	'KNOWN_ISSUES.md'                       => 'internal tracker',
 	'WORKFLOW.md'                           => 'internal tracker',
 	'composer.phar'                         => 'dev tooling',
+	'.freebuff'                             => 'agent tooling state',
+	'API.md'                                => 'internal design document',
+	'ARCHITECTURE.md'                       => 'internal design document',
+	'DATABASE.md'                           => 'internal design document',
+	'DEPLOYMENT.md'                         => 'internal design document',
+	'DESIGN_SYSTEM.md'                      => 'internal design document',
+	'TECH_STACK.md'                         => 'internal design document',
+	'TESTING.md'                            => 'internal design document',
+	'docs'                                  => 'internal design documents',
 );
 
 $puck_gate_distignore = puck_gate_read( $puck_gate_root . '/.distignore' );

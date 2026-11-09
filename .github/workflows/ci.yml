@@ -18,7 +18,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ ubuntu-latest, macos-latest, windows-latest ]
+        # macOS was dropped: for a WordPress plugin it added no signal the
+        # Ubuntu and Windows legs do not already cover, and its runners were the
+        # ones exhausted first. The matrix is OS × PHP, so this is 6 jobs.
+        os: [ ubuntu-latest, windows-latest ]
         php: [ '8.1', '8.2', '8.3' ]
     steps:
       - name: Checkout
@@ -98,15 +101,20 @@ jobs:
             | grep -v '^$' | grep -v '^Name$' | grep -v '^----' \
             | grep -v '^puck-push-pull/' && { echo 'files escaped the plugin directory'; exit 1; } || true
 
+      # A name list here goes stale the moment someone adds a document, which is
+      # how API.md and .freebuff/ reached the 1.1.0 zip. Assert the shape instead:
+      # the package ships readme.txt, so any Markdown file is internal by
+      # definition, and .freebuff/ is agent tooling state.
       - name: Assert no internal documents shipped
         run: |
           set -euo pipefail
-          for forbidden in TASKS.md DEVLOG.md PRD.md KNOWN_ISSUES.md HANDOFF.md DECISION_LOG.md AGENTS.md composer.json; do
-            if unzip -l build/puck-push-pull-*.zip | grep -q "$forbidden"; then
-              echo "FAIL: $forbidden is in the distributable"
-              exit 1
-            fi
-          done
+          listing=$(unzip -l build/puck-push-pull-*.zip | awk '{print $4}')
+          leaks=$(echo "$listing" | grep -E '(^|/)\.freebuff(/|$)|\.md$' || true)
+          if [ -n "$leaks" ]; then
+            echo "FAIL: internal files are in the distributable:"
+            echo "$leaks"
+            exit 1
+          fi
 
       - name: Upload the built zip
         uses: actions/upload-artifact@v5
