@@ -90,6 +90,36 @@ report PHP 8.2 results as proof of the 7.4 floor. That is why
 Tear down: `docker compose -f tests/e2e/docker-compose.legacy.yml down --volumes`.
 Its volume and port (8091) are separate from the 8.x stack.
 
+## The simultaneous-access barrier
+
+Everything above exercises the idempotency store and the operation lock with the
+contenders running **one after another**, so the loser loses only because it goes
+second. That leaves the race itself unexamined: two processes both already inside
+the attempt.
+
+`run.sh` adds a barrier for both contended resources:
+
+```bash
+barrier event 5   # five concurrent Puck_Webhook_Event_Store::record() calls
+barrier lock  5   # five concurrent Puck_Operation_Lock::acquire() calls
+```
+
+`barrier-start.php` writes the mode, the target repository, and a start instant
+6 seconds out. Contenders are launched with `&` so their containers are already
+running, then `barrier-worker.php` spins on the wall clock (not `sleep()`, whose
+whole-second granularity is wider than the window being measured) and performs
+the contended operation the moment the instant passes. A pass means **exactly one
+of five won**.
+
+**This check was mutation-tested, because a concurrency test that cannot fail is
+worse than none.** With the win condition forced to true in the worker, all five
+contenders report `won=1` and the section fails. It was also run against a real
+stack in both directions: mutant → `won=5 total=5`, real → `won=1 total=5`.
+
+**What a pass does not mean:** every possible interleaving, or multi-host
+contention against a shared database. It means N processes on one host under one
+MariaDB cannot both win.
+
 ## What it does not prove
 
 - **Provider sync.** Pushing, pulling, and deploying against GitHub, GitLab, and
@@ -105,10 +135,14 @@ by a disposable repository per provider.
 
 ## Status
 
-**Written, not yet executed.** The compose file and script parse (YAML and
-`bash -n`), and nothing more has been confirmed. Treat the first run as an
-experiment that may need fixing — report what fails rather than assuming the
-harness is correct.
+**Executed and green.** The 8.x stack ran `== 7 passed, 0 failed ==` (47 `ok`
+lines, 0 `FAIL`), covering the schema, the upgrade path, the backup guards, the
+full deploy path, the barrier section, and the CLI exit codes. The legacy floors
+run separately (`legacy.sh`) and are recorded in `TESTING.md` and `DEVLOG.md`.
+
+The first run of any new check here should still be treated as an experiment —
+two of the harness's own bugs were found only by executing it. Report what
+fails rather than assuming the harness is correct.
 
 ## Adding a check
 

@@ -109,6 +109,54 @@ else
 	fail "deploy path" "$DEPLOY_FAILURES deploy check(s) failed"
 fi
 
+#
+# Simultaneous-access barrier.
+#
+# Every other check of the idempotency store and the operation lock runs its
+# contenders one after another, so the loser loses because it goes second. That
+# leaves the actual race unexamined: two processes both inside the attempt. Here
+# the contenders are started concurrently and spin on a shared wall clock, so
+# they are all waiting inside the attempt when it opens.
+#
+# What a pass means: exactly one contender won. Nothing more. It shows the
+# guarantee holds under contention for N processes on this machine, not a proof
+# for every interleaving.
+barrier() {
+	local mode="$1" count="$2" outdir won total file
+	outdir=$(mktemp -d)
+
+	wp eval-file wp-content/plugins/puck-push-pull/tests/e2e/barrier-start.php "$mode" >/dev/null 2>&1 \
+		|| { fail "$mode barrier" "could not set the barrier"; rm -rf "$outdir"; return; }
+
+	# Started in the background so the containers are already running when the
+	# instant arrives; a sequential launch would arrive after it had passed.
+	for i in $(seq 1 "$count"); do
+		wp eval-file wp-content/plugins/puck-push-pull/tests/e2e/barrier-worker.php \
+			>"$outdir/$i.log" 2>&1 &
+	done
+	wait
+
+	won=$(cat "$outdir"/*.log 2>/dev/null | grep -c 'RESULT won=1' || true)
+	total=$(cat "$outdir"/*.log 2>/dev/null | grep -c 'RESULT won=' || true)
+
+	wp eval-file wp-content/plugins/puck-push-pull/tests/e2e/barrier-clear.php >/dev/null 2>&1 || true
+
+	if [ "$total" != "$count" ]; then
+		fail "$mode barrier ($count contenders)" "only $total of $count reported a verdict"
+		sed 's/^/       /' "$outdir"/*.log 2>/dev/null | head -20
+	elif [ "$won" = "1" ]; then
+		pass "$mode barrier: exactly 1 of $count simultaneous contenders wins"
+	else
+		fail "$mode barrier" "$won of $count contenders won; expected exactly 1"
+	fi
+
+	rm -rf "$outdir"
+}
+
+echo "== simultaneous webhook deliveries and lock contention =="
+barrier event 5
+barrier lock 5
+
 echo "== CLI surface and exit codes =="
 wp puck status >/dev/null 2>&1 && pass "wp puck status exits 0" || fail "wp puck status exits 0"
 wp puck jobs >/dev/null 2>&1 && pass "wp puck jobs exits 0 (queue inspection surface)" || fail "wp puck jobs exits 0"
