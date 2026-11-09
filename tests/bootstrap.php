@@ -69,11 +69,16 @@ if ( ! function_exists( 'remove_filter' ) ) {
 }
 
 $autoload = dirname( __DIR__ ) . '/vendor/autoload.php';
-if ( ! is_file( $autoload ) ) {
-	fwrite( STDERR, "Missing vendor/autoload.php. Run `composer install` first.\n" );
-	exit( 1 );
+if ( is_file( $autoload ) ) {
+	require_once $autoload;
 }
-require_once $autoload;
+/*
+ * A missing autoloader is only fatal for the PHPUnit suites, which need Brain
+ * Monkey and PHPUnit from vendor/. The PHP 7.4 compatibility smoke check has no
+ * dev dependencies by design — it runs on the interpreter the plugin advertises
+ * support for, where PHPUnit 10 cannot even be installed — so it must be able to
+ * load the plugin without one. The suites that do need it declare that below.
+ */
 require_once __DIR__ . '/Support/wp-stubs.php';
 
 spl_autoload_register(

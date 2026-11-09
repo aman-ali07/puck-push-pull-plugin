@@ -286,3 +286,29 @@ if ( ! class_exists( 'WP_CLI' ) ) {
 		public static function add_command( $name, $callable, $args = array() ) {}
 	}
 }
+
+if ( ! function_exists( 'puck_test_normalize_path' ) ) {
+	/**
+	 * Mirrors WordPress's `wp_normalize_path()` for tests.
+	 *
+	 * The real function converts Windows separators to forward slashes and
+	 * collapses repeated separators. Stubbing it as `returnArg()` used to make
+	 * the suite pass on Linux and fail on Windows, because production code
+	 * relies on normalization to produce manifest keys that match across
+	 * platforms — a Windows install would otherwise emit `\a.php` keys that
+	 * never match the remote's `a.php`.
+	 *
+	 * @param string $path Path to normalize.
+	 * @return string
+	 */
+	function puck_test_normalize_path( $path ) {
+		$path = str_replace( '\\', '/', (string) $path );
+		$path = preg_replace( '|(?<=.)/+|', '/', $path );
+
+		if ( ':' === substr( $path, 1, 1 ) ) {
+			$path = ucfirst( $path );
+		}
+
+		return $path;
+	}
+}

@@ -27,8 +27,15 @@ final class PushManagerTest extends TestCase {
 		$this->wpdb      = new WpdbStub();
 		$GLOBALS['wpdb'] = $this->wpdb;
 
-		Functions\when( 'untrailingslashit' )->returnArg();
-		Functions\when( 'wp_normalize_path' )->returnArg();
+		Functions\when( 'untrailingslashit' )->alias(
+			static function ( $value ) {
+				return rtrim( (string) $value, '/\\' );
+			}
+		);
+		// Real normalization, not an identity stub: the scanner builds manifest
+		// keys from this, and returnArg() hid a Windows-only defect where keys
+		// kept a backslash separator and never matched the remote.
+		Functions\when( 'wp_normalize_path' )->alias( 'puck_test_normalize_path' );
 		Functions\when( 'sanitize_key' )->returnArg();
 		Functions\when( 'sanitize_text_field' )->returnArg();
 		Functions\when( 'sanitize_textarea_field' )->returnArg();

@@ -20,8 +20,15 @@ final class ManifestScannerTest extends TestCase {
 	protected function setUp(): void {
 		parent::setUp();
 
-		Functions\when( 'untrailingslashit' )->returnArg();
-		Functions\when( 'wp_normalize_path' )->returnArg();
+		Functions\when( 'untrailingslashit' )->alias(
+			static function ( $value ) {
+				return rtrim( (string) $value, '/\\' );
+			}
+		);
+		// Not returnArg(): the scanner relies on real normalization to produce
+		// forward-slash manifest keys, and an identity stub makes the suite pass
+		// on Linux while Windows installs emit backslash keys that never match.
+		Functions\when( 'wp_normalize_path' )->alias( 'puck_test_normalize_path' );
 
 		$this->tmp_dir = sys_get_temp_dir() . '/puck-scanner-' . bin2hex( random_bytes( 4 ) );
 		mkdir( $this->tmp_dir, 0777, true );

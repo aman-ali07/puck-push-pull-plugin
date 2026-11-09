@@ -22,7 +22,7 @@ jobs:
         php: [ '8.1', '8.2', '8.3' ]
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
@@ -46,7 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
@@ -78,7 +78,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
@@ -113,7 +113,7 @@ jobs:
           done
 
       - name: Upload the built zip
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: puck-push-pull-zip
           path: build/puck-push-pull-*.zip
@@ -125,7 +125,7 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up PHP 7.4
         uses: shivammathur/setup-php@v2
@@ -140,17 +140,39 @@ jobs:
       - name: Check syntax on every PHP file
         run: php tools/lint.php
 
-      # --ignore-platform-reqs because the dev tooling targets PHP 8.1+
-      # (PHPUnit 10). Only PHPCS and the smoke script run in this job, and
-      # neither needs PHPUnit, so the declared requirements are irrelevant here.
-      - name: Install dev dependencies
-        run: composer install --no-interaction --prefer-dist --no-progress --ignore-platform-reqs
+      # Only the coding-standards toolchain is installed here, not the full dev
+      # dependencies. `composer install --ignore-platform-reqs` used to pull
+      # PHPUnit 10 into vendor/, and PHPCS then crashed before scanning anything:
+      # "PHP Parse error: syntax error, unexpected '|'" inside
+      # vendor/phpunit/.../Functions.php, because PHPUnit 10 uses union types
+      # that PHP 7.4 cannot parse. The job failed at the autoloader, not on our
+      # code, which made a real compatibility signal look like a broken build.
+      #
+      # --working-dir keeps this out of the project's composer.lock: the lock is
+      # for the PHP 8.x toolchain and must not be rewritten by a 7.4 runner.
+      - name: Install the coding-standards toolchain only
+        run: |
+          mkdir -p "$RUNNER_TEMP/cs"
+          cat > "$RUNNER_TEMP/cs/composer.json" <<'JSON'
+          {
+            "require-dev": {
+              "squizlabs/php_codesniffer": "^3.9",
+              "wp-coding-standards/wpcs": "^3.4",
+              "phpcompatibility/phpcompatibility-wp": "^2.1",
+              "dealerdirect/phpcodesniffer-composer-installer": "^1.0"
+            },
+            "config": {
+              "allow-plugins": { "dealerdirect/phpcodesniffer-composer-installer": true }
+            }
+          }
+          JSON
+          composer install --working-dir="$RUNNER_TEMP/cs" --no-interaction --prefer-dist --no-progress
 
       # Catches language constructs and PHP API usage newer than 7.4 that a
       # syntax check alone cannot see (missing functions, new parameters).
       - name: Scan for post-7.4 language and API usage
         run: >-
-          php vendor/squizlabs/php_codesniffer/bin/phpcs
+          php "$RUNNER_TEMP/cs/vendor/squizlabs/php_codesniffer/bin/phpcs"
           --standard=PHPCompatibilityWP
           --runtime-set testVersion 7.4
           --extensions=php
