@@ -196,7 +196,6 @@ final class Puck_Plugin {
 			new Puck_Provider_Codeberg(),
 			new Puck_Provider_Azure(),
 			new Puck_Provider_AWS(),
-			new Puck_Provider_Generic_CLI(),
 		);
 
 		foreach ( $drivers as $driver ) {

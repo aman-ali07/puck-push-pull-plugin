@@ -299,6 +299,33 @@ final class ProviderContractTest extends TestCase {
 	}
 
 	/**
+	 * A repository record without a webhook secret must reject every request.
+	 *
+	 * The registry normally issues one, so this is defense in depth: an imported
+	 * or manually edited record must not turn the webhook endpoint into an
+	 * unauthenticated deploy trigger.
+	 */
+	public function test_webhook_signature_fails_closed_without_a_secret(): void {
+		$providers = array(
+			\Puck_Provider_GitHub::class,
+			\Puck_Provider_GitLab::class,
+			\Puck_Provider_Bitbucket::class,
+			\Puck_Provider_Gitea::class,
+			\Puck_Provider_Codeberg::class,
+			\Puck_Provider_Azure::class,
+		);
+
+		foreach ( $providers as $class ) {
+			$request = new \WP_REST_Request( array(), array(), self::BODY );
+
+			$this->assertFalse(
+				( new $class() )->verify_webhook_signature( $request, '' ),
+				$class . ' must reject a webhook when no secret is configured.'
+			);
+		}
+	}
+
+	/**
 	 * Builds a throwaway SNS-style certificate and signs a canonical string.
 	 *
 	 * This exercises the real verification path — key handling, canonical string,

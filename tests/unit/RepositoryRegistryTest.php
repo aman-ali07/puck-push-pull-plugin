@@ -233,4 +233,109 @@ final class RepositoryRegistryTest extends TestCase {
 
 		$this->assertSame( '', $token );
 	}
+
+	/**
+	 * The admin form never resends the stored token or webhook secret, so a
+	 * partial edit must merge with the existing record instead of replacing it.
+	 * Before this was pinned, changing a branch blanked the token and rotated the
+	 * secret, silently breaking both push and webhook verification.
+	 */
+	public function test_partial_update_preserves_token_webhook_secret_and_metadata(): void {
+		$stored_token = \Puck_Secret_Vault::encrypt( 'ghp_existing_token' );
+
+		Functions\when( 'get_option' )->justReturn(
+			array(
+				'theme-demo-theme' => array(
+					'id'              => 'theme-demo-theme',
+					'type'            => 'theme',
+					'slug'            => 'demo-theme',
+					'provider'        => 'github',
+					'owner'           => 'owner',
+					'repo_name'       => 'repo',
+					'branch'          => 'main',
+					'repo_url'        => 'https://github.com/owner/repo',
+					'encrypted_token' => $stored_token,
+					'webhook_secret'  => str_repeat( 'a', 64 ),
+					'metadata'        => array( 'enterprise_url' => 'https://ghe.example.com' ),
+					'status'          => 'in_sync',
+				),
+			)
+		);
+
+		$captured = null;
+		Functions\expect( 'update_option' )->once()->andReturnUsing(
+			static function ( $key, $value ) use ( &$captured ) {
+				$captured = $value;
+				return true;
+			}
+		);
+
+		$result = ( new \Puck_Repository_Registry() )->save(
+			array(
+				'id'          => 'theme-demo-theme',
+				'type'        => 'theme',
+				'slug'        => 'demo-theme',
+				'provider'    => 'github',
+				'owner'       => 'owner',
+				'repo_name'   => 'repo',
+				'branch'      => 'develop',
+				'auto_deploy' => true,
+			)
+		);
+
+		$this->assertTrue( $result );
+
+		$row = $captured['theme-demo-theme'];
+		$this->assertSame( $stored_token, $row['encrypted_token'], 'A partial edit must not erase the stored token.' );
+		$this->assertSame( 'ghp_existing_token', \Puck_Secret_Vault::decrypt( $row['encrypted_token'] ) );
+		$this->assertSame( str_repeat( 'a', 64 ), $row['webhook_secret'], 'A partial edit must not rotate the webhook secret.' );
+		$this->assertSame( 'develop', $row['branch'] );
+		$this->assertSame( 'https://github.com/owner/repo', $row['repo_url'] );
+		$this->assertSame( 'https://ghe.example.com', $row['metadata']['enterprise_url'] );
+	}
+
+	/**
+	 * Supplying a new plaintext token is an explicit replacement, not a merge.
+	 */
+	public function test_explicit_token_replaces_the_stored_credential(): void {
+		Functions\when( 'get_option' )->justReturn(
+			array(
+				'theme-demo-theme' => array(
+					'id'              => 'theme-demo-theme',
+					'type'            => 'theme',
+					'slug'            => 'demo-theme',
+					'provider'        => 'github',
+					'owner'           => 'owner',
+					'repo_name'       => 'repo',
+					'branch'          => 'main',
+					'encrypted_token' => \Puck_Secret_Vault::encrypt( 'ghp_old_token' ),
+					'webhook_secret'  => str_repeat( 'b', 64 ),
+				),
+			)
+		);
+
+		$captured = null;
+		Functions\expect( 'update_option' )->once()->andReturnUsing(
+			static function ( $key, $value ) use ( &$captured ) {
+				$captured = $value;
+				return true;
+			}
+		);
+
+		( new \Puck_Repository_Registry() )->save(
+			array(
+				'id'        => 'theme-demo-theme',
+				'type'      => 'theme',
+				'slug'      => 'demo-theme',
+				'provider'  => 'github',
+				'owner'     => 'owner',
+				'repo_name' => 'repo',
+				'token'     => 'ghp_new_token',
+			)
+		);
+
+		$row = $captured['theme-demo-theme'];
+		$this->assertSame( 'ghp_new_token', \Puck_Secret_Vault::decrypt( $row['encrypted_token'] ) );
+		$this->assertSame( str_repeat( 'b', 64 ), $row['webhook_secret'] );
+	}
 }

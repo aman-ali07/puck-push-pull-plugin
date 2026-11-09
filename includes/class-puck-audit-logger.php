@@ -150,21 +150,18 @@ class Puck_Audit_Logger {
 
 		$where  = array( '1=1' );
 		$params = array();
-		$joiner = '';
 
 		if ( ! empty( $repo_id ) ) {
 			$where[]  = 'repo_id = %s';
 			$params[] = $repo_id;
-			$joiner   = ' AND';
 		}
 
 		if ( ! empty( $status ) ) {
-			// The leading joiner is empty for the first predicate, ' AND' afterwards.
-			$where[]  = $joiner . ' status = %s';
+			$where[]  = 'status = %s';
 			$params[] = $status;
 		}
 
-		$where_clause = implode( ' ', $where );
+		$where_clause = implode( ' AND ', $where );
 		$limit        = max( 1, min( 200, (int) $limit ) );
 
 		$query = $wpdb->prepare(

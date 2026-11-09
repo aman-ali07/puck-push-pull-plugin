@@ -457,22 +457,38 @@ class Puck_Rest_API {
 	 */
 	public function api_save_repo( WP_REST_Request $request ) {
 		$data = $request->get_json_params();
+		if ( ! is_array( $data ) ) {
+			$data = array();
+		}
+
 		if ( empty( $data['slug'] ) || empty( $data['owner'] ) || empty( $data['repo_name'] ) ) {
 			return new WP_REST_Response( array( 'error' => 'Required fields missing.' ), 400 );
 		}
 
 		$saved = $this->registry->save( $data );
+
+		// save() reports a duplicate target as WP_Error. It is a conflict, not a
+		// success, and it is not a server fault either.
+		if ( is_wp_error( $saved ) ) {
+			return new WP_REST_Response( array( 'error' => $saved->get_error_message() ), 409 );
+		}
+
 		if ( ! $saved ) {
 			return new WP_REST_Response( array( 'error' => 'Could not save repository.' ), 500 );
 		}
 
+		// save() derives the ID from type + slug when the caller does not send one.
+		$repo_id = ! empty( $data['id'] )
+			? sanitize_key( $data['id'] )
+			: sanitize_key( ( ! empty( $data['type'] ) ? $data['type'] : 'theme' ) . '-' . $data['slug'] );
+
 		// Flush transient for this repo.
-		delete_transient( 'puck_update_' . ( isset( $data['id'] ) ? $data['id'] : '' ) );
+		delete_transient( 'puck_update_' . $repo_id );
 
 		return new WP_REST_Response(
 			array(
 				'success' => true,
-				'repo'    => $this->registry->get( $data['id'] ),
+				'repo'    => $this->registry->get( $repo_id ),
 			),
 			200
 		);

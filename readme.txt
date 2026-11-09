@@ -22,7 +22,7 @@ Puck Push & Pull connects a WordPress theme or plugin to a Git repository. Push 
 
 **Secrets are encrypted at rest.** Provider tokens are stored encrypted with AES-256-GCM, keyed from your WordPress salts. No credentials are written to files, and nothing is sent to any server other than the Git provider you configure.
 
-**Supported providers:** GitHub, GitLab, Bitbucket, Gitea / Forgejo, Codeberg, Azure DevOps Repos, AWS CodeCommit, and a generic Git CLI driver for anything else reachable over SSH or HTTPS.
+**Supported providers:** GitHub, GitLab, Bitbucket, Gitea / Forgejo, Codeberg, Azure DevOps Repos, and AWS CodeCommit.
 
 **Also included:** an audit log with correlation IDs, a WP-CLI suite (`wp puck status`, `wp puck diff`, `wp puck push`, `wp puck pull`, `wp puck logs`, `wp puck rollback`, `wp puck jobs`), and scheduled update checks with automatic log pruning.
 
@@ -32,7 +32,7 @@ Puck Push & Pull connects a WordPress theme or plugin to a Git repository. Push 
 * PHP 7.4 or later. PHP 8.3 or newer is recommended; PHP 7.4 is End of Life and is supported for legacy installations only.
 * The PHP `zip` extension (used for snapshots and package inspection)
 * The PHP `openssl` extension (used to encrypt stored tokens)
-* A Git provider account with a personal access token, or a server with the `git` binary on `PATH` for the generic driver
+* A Git provider account with a personal access token
 
 == Installation ==
 
@@ -45,7 +45,7 @@ Puck Push & Pull connects a WordPress theme or plugin to a Git repository. Push 
 
 = Which Git providers have actually been tested? =
 
-GitHub is verified end to end: push, webhook delivery and deploy against a real repository. GitLab, Bitbucket, Gitea, Codeberg, Azure DevOps, AWS CodeCommit and the generic Git CLI driver are implemented against the same provider interface and covered by unit tests, but no live round trip has been recorded for them yet. If one misbehaves, please open a provider report — that report is what turns "implemented" into "verified".
+GitHub is verified end to end: push, webhook delivery and deploy against a real repository. GitLab, Bitbucket, Gitea, Codeberg, Azure DevOps and AWS CodeCommit are implemented against the same provider interface and covered by unit tests, but no live round trip has been recorded for them yet. If one misbehaves, please open a provider report — that report is what turns "implemented" into "verified".
 
 = What happens if a deploy fails partway through? =
 
@@ -76,7 +76,7 @@ Only the Git provider you configure. There is no telemetry, no license server, a
 
 = Can I use it with a self-hosted Git server? =
 
-Yes. Use the Gitea / Forgejo driver for those, or the generic Git CLI driver for any server reachable over SSH or HTTPS using the `git` binary.
+Yes. Use the Gitea / Forgejo driver for those, or point the GitHub, GitLab, or Gitea driver at your instance's API URL under the provider-specific settings.
 
 == Changelog ==
 

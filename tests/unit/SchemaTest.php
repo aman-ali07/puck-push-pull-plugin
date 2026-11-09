@@ -180,4 +180,28 @@ final class SchemaTest extends TestCase {
 		$this->assertStringContainsString( 'file_tree longtext NOT NULL', $sql );
 		$this->assertStringContainsString( 'manifest_hash varchar(64) NOT NULL', $sql );
 	}
+
+	/**
+	 * Activation must never invent a tracked repository.
+	 *
+	 * A fresh install used to map the active theme to a hardcoded third-party
+	 * GitHub repository with auto-deploy enabled, which let the update manager
+	 * offer a stranger's commits as an update for the live theme.
+	 */
+	public function test_activation_does_not_seed_a_repository(): void {
+		$updated = array();
+
+		Functions\when( 'get_option' )->justReturn( false );
+		Functions\when( 'add_option' )->justReturn( true );
+		Functions\when( 'update_option' )->alias(
+			static function ( $key, $value ) use ( &$updated ) {
+				$updated[ $key ] = $value;
+				return true;
+			}
+		);
+
+		\Puck_Activator::activate();
+
+		$this->assertArrayNotHasKey( 'puck_repositories', $updated, 'Activation must not create a repository the operator did not configure.' );
+	}
 }

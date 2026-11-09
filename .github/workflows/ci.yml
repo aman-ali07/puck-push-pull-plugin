@@ -59,15 +59,11 @@ jobs:
       - name: Install dev dependencies
         run: composer install --no-interaction --prefer-dist --no-progress
 
-      # Non-gating until the pre-existing findings are cleared (TASK-50/51).
       - name: WordPress Coding Standards
         run: composer cs
-        continue-on-error: true
 
-      # Non-gating until the pre-existing findings are cleared (TASK-51).
       - name: PHPStan level 5
         run: composer analyse
-        continue-on-error: true
 
   # Runs on every push, not just tags: the release gate is a property of the
   # tree, so a broken gate should be visible on the commit that broke it rather

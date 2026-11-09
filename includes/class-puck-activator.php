@@ -55,9 +55,6 @@ class Puck_Activator {
 
 		// Register current DB version.
 		update_option( 'puck_db_version', PUCK_DB_VERSION );
-
-		// Seed the first tracked repository from the currently active theme.
-		self::seed_default_repositories();
 	}
 
 	/**
@@ -143,42 +140,5 @@ class Puck_Activator {
 		) {$charset_collate};";
 
 		dbDelta( $sql_webhook_events );
-	}
-
-	/**
-	 * Seeds active theme if it was previously configured in legacy updater.
-	 *
-	 * @return void
-	 */
-	protected static function seed_default_repositories() {
-		$registry = new Puck_Repository_Registry();
-		$existing = $registry->get_all();
-
-		if ( empty( $existing ) ) {
-			$active_theme = get_template();
-			$theme_obj    = wp_get_theme( $active_theme );
-
-			// Check if legacy settings existed in harsh_theme options.
-			$legacy_token  = get_option( 'harsh_theme_github_token', '' );
-			$legacy_branch = get_option( 'harsh_theme_github_branch', 'main' );
-
-			$registry->save(
-				array(
-					'id'          => 'theme-' . $active_theme,
-					'type'        => 'theme',
-					'slug'        => $active_theme,
-					'name'        => $theme_obj->exists() ? $theme_obj->get( 'Name' ) : $active_theme,
-					'provider'    => 'github',
-					'owner'       => 'harsh98trivedi',
-					'repo_name'   => 'Harsh-Trivedi-WordPress-Theme',
-					'repo_url'    => 'https://github.com/harsh98trivedi/Harsh-Trivedi-WordPress-Theme',
-					'branch'      => ! empty( $legacy_branch ) ? $legacy_branch : 'main',
-					'channel'     => 'branch',
-					'token'       => $legacy_token,
-					'auto_deploy' => true,
-					'auto_push'   => false,
-				)
-			);
-		}
 	}
 }

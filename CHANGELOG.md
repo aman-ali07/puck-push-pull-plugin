@@ -81,12 +81,36 @@ The 1.1.0 tree is now gated mechanically rather than by checklist:
   requiring exactly one winner. Mutation-tested so a green result cannot come from
   sequential launching.
 
+### Production-readiness audit (2026-11-10)
+
+A source-level audit of the release found defects the gates could not see. All were fixed and
+pinned where the failure was behavioral:
+
+- **Fresh activation no longer seeds a repository.** It previously mapped the active theme to a
+  hardcoded third-party GitHub repository with `auto_deploy` enabled, so a fresh install could
+  be offered — and deploy — a stranger's theme. `Puck_Activator` now creates no repository.
+- **Partial repository saves no longer destroy credentials.** `Puck_Repository_Registry::save()`
+  now merges the incoming fields over the stored record, preserving `encrypted_token`,
+  `webhook_secret`, `metadata`, revision SHAs, and status when the admin form omits them.
+  Pinned by `RepositoryRegistryTest`.
+- **The "Configure Repository" button works.** `.puck-action-edit` is bound, populates the modal,
+  and saves an update instead of inserting a duplicate.
+- **Provider-specific settings are editable.** Enterprise API URL, Azure project, and AWS region
+  are exposed in the modal and sent as `metadata`; the provider hint explains the AWS credential
+  mapping.
+- **The unconfigurable Generic Git CLI driver is no longer registered or advertised.**
+- **Webhook verification fails closed** when a repository has no stored secret (GitHub, GitLab,
+  Bitbucket, Gitea, Codeberg, Azure).
+- **`api_save_repo()` reports duplicate targets as `409`** instead of a false success.
+- **`Puck_Audit_Logger::get_recent()`** emits valid SQL when filtering by status alone.
+- **CI quality jobs are gating** — PHPCS and PHPStan are no longer `continue-on-error`.
+
 ### Verification performed
 
-- `composer lint` (`tools/lint.php`) reports all 48 PHP files outside `vendor/` as syntax-clean.
-- Plugin boot smoke test executed with WordPress-function stubs: **8 providers registered**, `PUCK_VERSION=1.1.0`, `PUCK_DB_VERSION=1.1.0`, `Puck_Archive_Sanitizer` loaded.
+- `composer lint` (`tools/lint.php`) reports all 75 PHP files outside `vendor/` as syntax-clean.
+- Plugin boot smoke test executed with WordPress-function stubs: **7 providers registered**, `PUCK_VERSION=1.1.0`, `PUCK_DB_VERSION=1.1.0`, `Puck_Archive_Sanitizer` loaded.
 - Archive sanitizer exercised with real ZIPs: valid archive → `true`; `../../evil.php` → `puck_zip_unsafe_entry`; missing file → `puck_zip_missing`; `..`, absolute, Windows-drive, and null-byte paths rejected; `a/./b` and normal paths accepted.
-- **Unit suite executed clean:** 100 cases, 0 failures / 309 assertions (PHP 8.3.6). Thirty-two cases have since been added for scheduled maintenance, backup-storage protection, CLI exit codes, post-deploy health checks, the activation schema, and translation loading, bringing the suite to 133 cases / 401 assertions, last run green. `composer cs` reports 0 errors / 0 warnings and `composer analyse` reports 0 errors. `composer` is not on `PATH` in that environment; the equivalent direct `vendor/bin/` invocations are documented in `AGENTS.md` §9.
+- **Unit suite executed clean:** 164 cases, 0 failures / 494 assertions (PHP 8.3.6). `composer cs` reports 0 errors / 0 warnings and `composer analyse` reports 0 errors. `composer` is not on `PATH` in that environment; the equivalent direct `vendor/bin/` invocations are documented in `AGENTS.md` §9.
 
 ### Known gaps still open in this release
 
@@ -102,7 +126,7 @@ current, verified state rather than the original draft.
   (TASK-23, deferred to 1.2.0).
 - Provider drivers are covered by contract tests with mocked HTTP. No live API call is
   made against any provider, so "implemented" is not "verified against the real service"
-  for the eight drivers.
+  for the seven drivers.
 - Concurrency is proven for N processes on one host under one database, not for
   multi-host contention against a shared database.
 

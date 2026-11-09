@@ -58,8 +58,8 @@ exactly which files drifted rather than guessing whether anything did.
 | `ZipArchive` | **Required.** Backups and package validation depend on it; deployment aborts without it |
 | Capability | `manage_options` for every admin action, REST route, and CLI command |
 
-`proc_open` is needed **only** for the Generic Git CLI provider. The seven HTTP providers do not
-shell out.
+Every provider talks to an HTTP API through WordPress's HTTP layer. The plugin never shells out to
+`git` or any other binary.
 
 ---
 
@@ -97,7 +97,7 @@ repository. Existing installs are upgraded in place on `plugins_loaded` via idem
 
 ## Supported Git providers
 
-Eight drivers implement one provider interface. The two columns below are deliberately
+Seven drivers implement one provider interface. The two columns below are deliberately
 separate, because "the code exists" and "someone has watched it talk to the real service" are
 different claims:
 
@@ -110,7 +110,6 @@ different claims:
 | Codeberg.org | `Puck_Provider_Codeberg` | Implemented; covered by contract tests, **no live round trip recorded** |
 | Microsoft Azure DevOps Repos | `Puck_Provider_Azure` | Implemented; covered by contract tests, **no live round trip recorded** |
 | AWS CodeCommit | `Puck_Provider_AWS` | Implemented; covered by contract tests, **no live round trip recorded** |
-| Generic Git CLI (SSH) | `Puck_Provider_Generic_CLI` | Implemented; requires `proc_open`; covered by contract tests |
 
 **Please report a driver that gets something wrong** — the contract tests pin request shapes and
 error handling, but they cannot prove a live API accepts them.
@@ -225,8 +224,8 @@ Deployment is the part that can take a site down, so the rules are fail-closed:
 - **Credentials encrypted at rest** with AES-256-GCM, keyed from WordPress salts, with an
   AES-256-CBC + Encrypt-then-MAC fallback where GCM is unavailable.
 - **Webhook signatures verified** per provider with constant-time comparison against the raw
-  request body. An unverifiable delivery is rejected, and the Generic Git CLI driver fails
-  closed rather than accepting anything.
+  request body. An unverifiable delivery is rejected, and a repository without a stored secret
+  fails closed rather than accepting anything.
 - **Backup archives are not fetchable by URL** — the directory carries a random per-installation
   token, and `.htaccess` (both Apache 2.2 and 2.4 syntax), `web.config`, and `index.php` guards
   are written and re-asserted without overwriting an operator's own rules. This matters because

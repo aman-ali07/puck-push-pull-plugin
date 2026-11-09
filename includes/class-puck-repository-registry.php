@@ -141,14 +141,29 @@ class Puck_Repository_Registry {
 			}
 		}
 
+		$existing = isset( $all[ $id ] ) && is_array( $all[ $id ] ) ? $all[ $id ] : array();
+
+		// A partial update — the admin form deliberately does not resend the
+		// stored token or webhook secret — must not erase what it does not carry.
+		// Merge the incoming fields over the stored record so omitted keys keep
+		// their previous value.
+		$merged = array_merge( $existing, $repo );
+
 		// Encrypt token if provided in plaintext or newly updated.
-		$encrypted_token = isset( $repo['encrypted_token'] ) ? $repo['encrypted_token'] : '';
+		$encrypted_token = isset( $merged['encrypted_token'] ) ? $merged['encrypted_token'] : '';
 		if ( ! empty( $repo['token'] ) ) {
 			$encrypted_token = Puck_Secret_Vault::encrypt( trim( $repo['token'] ) );
 		}
 
-		// Generate random 64-char webhook secret if not already set.
-		$webhook_secret = ! empty( $repo['webhook_secret'] ) ? $repo['webhook_secret'] : bin2hex( random_bytes( 32 ) );
+		// Generate a random 64-char webhook secret only when none is stored yet.
+		$webhook_secret = ! empty( $merged['webhook_secret'] ) ? $merged['webhook_secret'] : bin2hex( random_bytes( 32 ) );
+
+		// Provider-specific settings are additive: an edit that only changes the
+		// branch must not drop an enterprise URL, project, or region.
+		$metadata = isset( $existing['metadata'] ) && is_array( $existing['metadata'] ) ? $existing['metadata'] : array();
+		if ( isset( $repo['metadata'] ) && is_array( $repo['metadata'] ) ) {
+			$metadata = array_merge( $metadata, $repo['metadata'] );
+		}
 
 		//
 		// Revision state is split three ways because the tool was conflating facts:
@@ -163,40 +178,35 @@ class Puck_Repository_Registry {
 		// seeding from the input alone would silently blank the state on the first
 		// edit after upgrading.
 		//
-		$existing   = isset( $all[ $id ] ) && is_array( $all[ $id ] ) ? $all[ $id ] : array();
-		$legacy_sha = ! empty( $repo['last_commit_sha'] ) ? sanitize_text_field( $repo['last_commit_sha'] ) : '';
-
-		if ( '' === $legacy_sha && ! empty( $existing['last_commit_sha'] ) ) {
-			$legacy_sha = sanitize_text_field( $existing['last_commit_sha'] );
-		}
+		$legacy_sha = ! empty( $merged['last_commit_sha'] ) ? sanitize_text_field( $merged['last_commit_sha'] ) : '';
 
 		$normalized = array(
 			'id'                => $id,
 			'type'              => $type,
 			'slug'              => $slug,
-			'file'              => ! empty( $repo['file'] ) ? sanitize_text_field( $repo['file'] ) : '',
-			'name'              => ! empty( $repo['name'] ) ? sanitize_text_field( $repo['name'] ) : $repo['slug'],
-			'provider'          => ! empty( $repo['provider'] ) ? sanitize_key( $repo['provider'] ) : 'github',
-			'repo_url'          => ! empty( $repo['repo_url'] ) ? esc_url_raw( $repo['repo_url'] ) : '',
-			'owner'             => ! empty( $repo['owner'] ) ? sanitize_text_field( $repo['owner'] ) : '',
-			'repo_name'         => ! empty( $repo['repo_name'] ) ? sanitize_text_field( $repo['repo_name'] ) : '',
-			'branch'            => ! empty( $repo['branch'] ) ? sanitize_text_field( $repo['branch'] ) : 'main',
-			'channel'           => ( isset( $repo['channel'] ) && 'release' === $repo['channel'] ) ? 'release' : 'branch',
+			'file'              => ! empty( $merged['file'] ) ? sanitize_text_field( $merged['file'] ) : '',
+			'name'              => ! empty( $merged['name'] ) ? sanitize_text_field( $merged['name'] ) : $merged['slug'],
+			'provider'          => ! empty( $merged['provider'] ) ? sanitize_key( $merged['provider'] ) : 'github',
+			'repo_url'          => ! empty( $merged['repo_url'] ) ? esc_url_raw( $merged['repo_url'] ) : '',
+			'owner'             => ! empty( $merged['owner'] ) ? sanitize_text_field( $merged['owner'] ) : '',
+			'repo_name'         => ! empty( $merged['repo_name'] ) ? sanitize_text_field( $merged['repo_name'] ) : '',
+			'branch'            => ! empty( $merged['branch'] ) ? sanitize_text_field( $merged['branch'] ) : 'main',
+			'channel'           => ( isset( $merged['channel'] ) && 'release' === $merged['channel'] ) ? 'release' : 'branch',
 			'encrypted_token'   => $encrypted_token,
 			'webhook_secret'    => $webhook_secret,
-			'auto_deploy'       => ! empty( $repo['auto_deploy'] ),
-			'auto_push'         => ! empty( $repo['auto_push'] ),
-			'remote_head_sha'   => ! empty( $repo['remote_head_sha'] ) ? sanitize_text_field( $repo['remote_head_sha'] ) : $legacy_sha,
-			'last_pushed_sha'   => ! empty( $repo['last_pushed_sha'] ) ? sanitize_text_field( $repo['last_pushed_sha'] ) : $legacy_sha,
-			'last_deployed_sha' => ! empty( $repo['last_deployed_sha'] ) ? sanitize_text_field( $repo['last_deployed_sha'] ) : $legacy_sha,
+			'auto_deploy'       => ! empty( $merged['auto_deploy'] ),
+			'auto_push'         => ! empty( $merged['auto_push'] ),
+			'remote_head_sha'   => ! empty( $merged['remote_head_sha'] ) ? sanitize_text_field( $merged['remote_head_sha'] ) : $legacy_sha,
+			'last_pushed_sha'   => ! empty( $merged['last_pushed_sha'] ) ? sanitize_text_field( $merged['last_pushed_sha'] ) : $legacy_sha,
+			'last_deployed_sha' => ! empty( $merged['last_deployed_sha'] ) ? sanitize_text_field( $merged['last_deployed_sha'] ) : $legacy_sha,
 			// Deprecated: retained so older records and third-party readers keep
 			// working. It is seeded once into the split fields above and never
 			// written again, so new records can never re-conflate the states.
 			'last_commit_sha'   => $legacy_sha,
-			'last_synced_at'    => ! empty( $repo['last_synced_at'] ) ? sanitize_text_field( $repo['last_synced_at'] ) : '',
-			'status'            => ! empty( $repo['status'] ) ? sanitize_key( $repo['status'] ) : 'in_sync',
-			'status_message'    => ! empty( $repo['status_message'] ) ? sanitize_text_field( $repo['status_message'] ) : '',
-			'metadata'          => isset( $repo['metadata'] ) && is_array( $repo['metadata'] ) ? $repo['metadata'] : array(),
+			'last_synced_at'    => ! empty( $merged['last_synced_at'] ) ? sanitize_text_field( $merged['last_synced_at'] ) : '',
+			'status'            => ! empty( $merged['status'] ) ? sanitize_key( $merged['status'] ) : 'in_sync',
+			'status_message'    => ! empty( $merged['status_message'] ) ? sanitize_text_field( $merged['status_message'] ) : '',
+			'metadata'          => $metadata,
 		);
 
 		$all[ $id ] = $normalized;

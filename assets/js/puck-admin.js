@@ -11,6 +11,19 @@
 (function($) {
 	'use strict';
 
+	/**
+	 * Escapes a value before it is concatenated into an HTML string.
+	 *
+	 * File paths come from the local filesystem and error messages come from
+	 * remote provider responses; neither is trusted markup.
+	 *
+	 * @param {*} value Value to escape.
+	 * @return {string} Escaped text.
+	 */
+	var escapeHtml = function(value) {
+		return $('<div>').text(value == null ? '' : String(value)).html();
+	};
+
 	var PuckApp = {
 		init: function() {
 			this.bindEvents();
@@ -29,6 +42,11 @@
 					$('#puck_file_group').slideUp(150);
 					$('#puck_entity_slug').attr('placeholder', 'e.g. harsh-trivedi');
 				}
+			});
+
+			// Provider switch (show only the settings that provider understands)
+			$('#puck_provider_select').on('change', function() {
+				self.updateProviderFields();
 			});
 
 			// Installed Plugins/Themes Auto-Fill Picker
@@ -70,6 +88,12 @@
 			$('#puck-btn-open-add-modal, #puck-btn-empty-add').on('click', function(e) {
 				e.preventDefault();
 				self.openRepoModal();
+			});
+
+			// Open Edit Modal
+			$('.puck-action-edit').on('click', function(e) {
+				e.preventDefault();
+				self.editRepository($(this));
 			});
 
 			// Close Modal
@@ -119,7 +143,7 @@
 						xhr.setRequestHeader('X-WP-Nonce', puckData.nonce);
 					},
 					contentType: 'application/json',
-					data: JSON.stringify({ id: id, provider: 'github' }),
+					data: JSON.stringify({ id: id, provider: btn.data('provider') || 'github' }),
 					success: function(res) {
 						alert(res.message);
 					},
@@ -208,7 +232,77 @@
 			$('#puck-test-result').hide().empty();
 			$('#puck_file_group').show(); // Default to plugin file group visible
 			$('#puck-modal-title').text('Connect Git Repository');
+			this.updateProviderFields();
 			$('#puck-repo-modal').fadeIn(150);
+		},
+
+		editRepository: function(btn) {
+			var data = btn.data();
+
+			$('#puck-repo-form')[0].reset();
+			$('#puck_edit_id').val(data.id || '');
+			$('#puck_entity_type').val(data.type || 'plugin').trigger('change');
+			$('#puck_entity_slug').val(data.slug || '');
+			$('#puck_plugin_file').val(data.file || '');
+			$('#puck_provider_select').val(data.provider || 'github');
+			$('#puck_repo_owner').val(data.owner || '');
+			$('#puck_repo_name').val(data.repoName || '');
+			$('#puck_repo_branch').val(data.branch || 'main');
+			$('#puck_repo_channel').val(data.channel || 'branch');
+			$('#puck_auto_deploy').prop('checked', String(data.autoDeploy) === '1');
+			$('#puck_meta_enterprise_url').val(data.enterpriseUrl || '');
+			$('#puck_meta_project').val(data.project || '');
+			$('#puck_meta_region').val(data.region || '');
+			$('#puck-test-result').hide().empty();
+			$('#puck-modal-title').text(puckData.strings.editRepository || 'Configure Repository');
+			this.updateProviderFields();
+			$('#puck-repo-modal').fadeIn(150);
+		},
+
+		/**
+		 * Shows the provider-specific settings that apply to the current choice.
+		 *
+		 * @return {void}
+		 */
+		updateProviderFields: function() {
+			var provider = $('#puck_provider_select').val();
+			var selfHosted = provider === 'github' || provider === 'gitlab' || provider === 'gitea';
+			var hints = {
+				aws: 'Owner is the Access Key ID; Token is the Secret Access Key.',
+				azure: 'Owner is the Azure DevOps organization.',
+				bitbucket: 'Use an App Password; Token may be "username:app_password".'
+			};
+
+			$('#puck_meta_enterprise_group').toggle(selfHosted);
+			$('#puck_meta_project_group').toggle(provider === 'azure');
+			$('#puck_meta_region_group').toggle(provider === 'aws');
+			$('#puck_meta_row').toggle(selfHosted || provider === 'azure' || provider === 'aws');
+			$('#puck_provider_hint').text(hints[provider] || '');
+		},
+
+		/**
+		 * Collects only the settings the selected provider understands.
+		 *
+		 * Sending unrelated keys would let an edit overwrite another provider's
+		 * stored metadata with an empty string.
+		 *
+		 * @return {Object} Metadata payload.
+		 */
+		metadataPayload: function() {
+			var provider = $('#puck_provider_select').val();
+			var meta = {};
+
+			if (provider === 'github' || provider === 'gitlab' || provider === 'gitea') {
+				meta.enterprise_url = $.trim($('#puck_meta_enterprise_url').val());
+			}
+			if (provider === 'azure') {
+				meta.project = $.trim($('#puck_meta_project').val());
+			}
+			if (provider === 'aws') {
+				meta.region = $.trim($('#puck_meta_region').val());
+			}
+
+			return meta;
 		},
 
 		testConnectionModal: function() {
@@ -220,7 +314,8 @@
 				provider: $('#puck_provider_select').val(),
 				owner: $('#puck_repo_owner').val(),
 				repo_name: $('#puck_repo_name').val(),
-				token: $('#puck_repo_token').val()
+				token: $('#puck_repo_token').val(),
+				metadata: this.metadataPayload()
 			};
 
 			$.ajax({
@@ -233,14 +328,14 @@
 				data: JSON.stringify(payload),
 				success: function(res) {
 					if (res.success) {
-						resultBox.html('<div class="puck-badge puck-badge-emerald" style="width:100%;padding:10px;justify-content:center;">&#10003; ' + res.message + '</div>');
+						resultBox.html('<div class="puck-badge puck-badge-emerald" style="width:100%;padding:10px;justify-content:center;">&#10003; ' + escapeHtml(res.message) + '</div>');
 					} else {
-						resultBox.html('<div class="puck-badge puck-badge-amber" style="width:100%;padding:10px;justify-content:center;">&times; ' + res.message + '</div>');
+						resultBox.html('<div class="puck-badge puck-badge-amber" style="width:100%;padding:10px;justify-content:center;">&times; ' + escapeHtml(res.message) + '</div>');
 					}
 				},
 				error: function(xhr) {
 					var msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Connection test failed';
-					resultBox.html('<div class="puck-badge puck-badge-amber" style="width:100%;padding:10px;justify-content:center;">&times; ' + msg + '</div>');
+					resultBox.html('<div class="puck-badge puck-badge-amber" style="width:100%;padding:10px;justify-content:center;">&times; ' + escapeHtml(msg) + '</div>');
 				}
 			});
 		},
@@ -257,7 +352,8 @@
 				branch: $('#puck_repo_branch').val(),
 				channel: $('#puck_repo_channel').val(),
 				token: $('#puck_repo_token').val(),
-				auto_deploy: $('#puck_auto_deploy').is(':checked')
+				auto_deploy: $('#puck_auto_deploy').is(':checked'),
+				metadata: this.metadataPayload()
 			};
 
 			$.ajax({
@@ -377,21 +473,21 @@
 					// Modified
 					if (delta.modified && delta.modified.length) {
 						delta.modified.forEach(function(f) {
-							html += '<li class="puck-diff-item puck-diff-mod"><span class="puck-diff-badge">MODIFIED</span> ' + f + '</li>';
+							html += '<li class="puck-diff-item puck-diff-mod"><span class="puck-diff-badge">MODIFIED</span> ' + escapeHtml(f) + '</li>';
 						});
 					}
 
 					// Added
 					if (delta.added && delta.added.length) {
 						delta.added.forEach(function(f) {
-							html += '<li class="puck-diff-item puck-diff-add"><span class="puck-diff-badge">ADDED</span> ' + f + '</li>';
+							html += '<li class="puck-diff-item puck-diff-add"><span class="puck-diff-badge">ADDED</span> ' + escapeHtml(f) + '</li>';
 						});
 					}
 
 					// Deleted
 					if (delta.deleted && delta.deleted.length) {
 						delta.deleted.forEach(function(f) {
-							html += '<li class="puck-diff-item puck-diff-del"><span class="puck-diff-badge">DELETED</span> ' + f + '</li>';
+							html += '<li class="puck-diff-item puck-diff-del"><span class="puck-diff-badge">DELETED</span> ' + escapeHtml(f) + '</li>';
 						});
 					}
 
@@ -400,7 +496,7 @@
 				},
 				error: function(xhr) {
 					var msg = (xhr.responseJSON && xhr.responseJSON.error) ? xhr.responseJSON.error : 'Failed to scan files';
-					container.html('<div class="puck-diff-box"><p style="margin:0;color:#f43f5e;">&times; ' + msg + '</p></div>');
+					container.html('<div class="puck-diff-box"><p style="margin:0;color:#f43f5e;">&times; ' + escapeHtml(msg) + '</p></div>');
 				}
 			});
 		},

@@ -262,10 +262,11 @@ class Puck_Provider_GitLab extends Puck_Abstract_Provider {
 	 * @return bool
 	 */
 	public function verify_webhook_signature( WP_REST_Request $request, string $secret ) {
-		// The controller always asks; with no secret configured there is nothing to
-		// compare against, so accept rather than locking the admin out.
+		// Fail closed. The registry issues a secret for every repository, so an
+		// empty one means the record is incomplete or was tampered with; accepting
+		// the request would let anyone trigger a deployment.
 		if ( '' === $secret ) {
-			return true;
+			return false;
 		}
 
 		$token_header = $request->get_header( 'x-gitlab-token' );

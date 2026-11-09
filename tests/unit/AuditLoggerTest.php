@@ -75,4 +75,16 @@ final class AuditLoggerTest extends TestCase {
 		$this->assertStringNotContainsString( '1234567890', $payload['token'] );
 		$this->assertSame( '*******', $payload['nested']['secret'] );
 	}
+
+	/**
+	 * Filtering by status alone used to emit `WHERE 1=1 AND AND status = ...`,
+	 * which MySQL rejects. The query must stay valid for every filter combination.
+	 */
+	public function test_get_recent_with_status_only_produces_valid_sql(): void {
+		\Puck_Audit_Logger::get_recent( 10, null, 'failed' );
+
+		$this->assertCount( 1, $this->wpdb->queries );
+		$this->assertStringContainsString( "WHERE 1=1 AND status = 'failed'", $this->wpdb->queries[0] );
+		$this->assertStringNotContainsString( 'AND AND', $this->wpdb->queries[0] );
+	}
 }

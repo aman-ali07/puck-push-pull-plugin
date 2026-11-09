@@ -383,6 +383,7 @@ class Puck_Admin {
 						'confirmPull'     => __( 'Deploy the latest remote commit to your site now?', 'puck-push-pull' ),
 						'confirmPush'     => __( 'Commit and push local changes to remote repository?', 'puck-push-pull' ),
 						'confirmRollback' => __( 'Roll back this theme/plugin to the previous backup snapshot?', 'puck-push-pull' ),
+						'editRepository'  => __( 'Configure Repository', 'puck-push-pull' ),
 						'testing'         => __( 'Testing connection...', 'puck-push-pull' ),
 						'deploying'       => __( 'Deploying update...', 'puck-push-pull' ),
 						'pushing'         => __( 'Pushing to remote...', 'puck-push-pull' ),
@@ -646,7 +647,7 @@ class Puck_Admin {
 									<?php endif; ?>
 
 									<div class="puck-repo-card-footer">
-										<button type="button" class="puck-btn puck-btn-subtle puck-btn-sm puck-action-test" data-id="<?php echo esc_attr( $repo['id'] ); ?>" data-puck-tooltip="<?php esc_attr_e( 'Test Git Connection', 'puck-push-pull' ); ?>" aria-label="<?php esc_attr_e( 'Test Git Connection', 'puck-push-pull' ); ?>">
+										<button type="button" class="puck-btn puck-btn-subtle puck-btn-sm puck-action-test" data-id="<?php echo esc_attr( $repo['id'] ); ?>" data-provider="<?php echo esc_attr( $repo['provider'] ); ?>" data-puck-tooltip="<?php esc_attr_e( 'Test Git Connection', 'puck-push-pull' ); ?>" aria-label="<?php esc_attr_e( 'Test Git Connection', 'puck-push-pull' ); ?>">
 											<span class="dashicons dashicons-admin-generic"></span>
 											<?php esc_html_e( 'Test Access', 'puck-push-pull' ); ?>
 										</button>
@@ -659,7 +660,23 @@ class Puck_Admin {
 											<?php esc_html_e( 'Push Studio', 'puck-push-pull' ); ?>
 										</a>
 										<div class="puck-repo-card-actions">
-											<button type="button" class="puck-btn puck-btn-subtle puck-btn-sm puck-action-edit" data-id="<?php echo esc_attr( $repo['id'] ); ?>" data-puck-tooltip="<?php esc_attr_e( 'Configure Repository', 'puck-push-pull' ); ?>" aria-label="<?php esc_attr_e( 'Configure Repository', 'puck-push-pull' ); ?>">
+											<button type="button" class="puck-btn puck-btn-subtle puck-btn-sm puck-action-edit"
+												data-id="<?php echo esc_attr( $repo['id'] ); ?>"
+												data-type="<?php echo esc_attr( $repo['type'] ); ?>"
+												data-slug="<?php echo esc_attr( $repo['slug'] ); ?>"
+												data-name="<?php echo esc_attr( $repo['name'] ); ?>"
+												data-file="<?php echo esc_attr( isset( $repo['file'] ) ? $repo['file'] : '' ); ?>"
+												data-provider="<?php echo esc_attr( $repo['provider'] ); ?>"
+												data-owner="<?php echo esc_attr( $repo['owner'] ); ?>"
+												data-repo-name="<?php echo esc_attr( $repo['repo_name'] ); ?>"
+												data-branch="<?php echo esc_attr( $repo['branch'] ); ?>"
+												data-channel="<?php echo esc_attr( $repo['channel'] ); ?>"
+												data-auto-deploy="<?php echo ! empty( $repo['auto_deploy'] ) ? '1' : '0'; ?>"
+												data-auto-push="<?php echo ! empty( $repo['auto_push'] ) ? '1' : '0'; ?>"
+												data-enterprise-url="<?php echo esc_attr( isset( $repo['metadata']['enterprise_url'] ) ? $repo['metadata']['enterprise_url'] : '' ); ?>"
+												data-project="<?php echo esc_attr( isset( $repo['metadata']['project'] ) ? $repo['metadata']['project'] : '' ); ?>"
+												data-region="<?php echo esc_attr( isset( $repo['metadata']['region'] ) ? $repo['metadata']['region'] : '' ); ?>"
+												data-puck-tooltip="<?php esc_attr_e( 'Configure Repository', 'puck-push-pull' ); ?>" aria-label="<?php esc_attr_e( 'Configure Repository', 'puck-push-pull' ); ?>">
 												<span class="dashicons dashicons-edit"></span>
 											</button>
 											<button type="button" class="puck-btn puck-btn-danger-subtle puck-btn-sm puck-action-delete" data-id="<?php echo esc_attr( $repo['id'] ); ?>" data-puck-tooltip="<?php esc_attr_e( 'Disconnect Repository', 'puck-push-pull' ); ?>" aria-label="<?php esc_attr_e( 'Disconnect Repository', 'puck-push-pull' ); ?>">
@@ -993,8 +1010,33 @@ class Puck_Admin {
 								<option value="codeberg">Codeberg</option>
 								<option value="azure">Microsoft Azure DevOps Repos</option>
 								<option value="aws">AWS CodeCommit</option>
-								<option value="generic-cli">Generic Git CLI (SSH / Shell)</option>
 							</select>
+							<small class="puck-hint" id="puck_provider_hint"></small>
+						</div>
+
+						<!-- Provider-specific settings; only the fields for the selected provider are shown. -->
+						<div class="puck-form-row" id="puck_meta_row" style="display:none;">
+							<div class="puck-field-group" id="puck_meta_enterprise_group" style="flex:1;display:none;">
+								<label for="puck_meta_enterprise_url"><?php esc_html_e( 'Self-Hosted API URL', 'puck-push-pull' ); ?></label>
+								<div class="puck-input-group">
+									<input type="url" id="puck_meta_enterprise_url" class="puck-input" placeholder="https://git.example.com" />
+								</div>
+								<small class="puck-hint"><?php esc_html_e( 'Base URL of a GitHub Enterprise, self-hosted GitLab, or Gitea instance.', 'puck-push-pull' ); ?></small>
+							</div>
+							<div class="puck-field-group" id="puck_meta_project_group" style="flex:1;display:none;">
+								<label for="puck_meta_project"><?php esc_html_e( 'Azure DevOps Project', 'puck-push-pull' ); ?></label>
+								<div class="puck-input-group">
+									<input type="text" id="puck_meta_project" class="puck-input" placeholder="MyProject" />
+								</div>
+								<small class="puck-hint"><?php esc_html_e( 'Defaults to the organization name when left blank.', 'puck-push-pull' ); ?></small>
+							</div>
+							<div class="puck-field-group" id="puck_meta_region_group" style="flex:1;display:none;">
+								<label for="puck_meta_region"><?php esc_html_e( 'AWS Region', 'puck-push-pull' ); ?></label>
+								<div class="puck-input-group">
+									<input type="text" id="puck_meta_region" class="puck-input" placeholder="us-east-1" />
+								</div>
+								<small class="puck-hint"><?php esc_html_e( 'For CodeCommit, "Owner" is the Access Key ID and "Token" is the Secret Access Key.', 'puck-push-pull' ); ?></small>
+							</div>
 						</div>
 
 						<div class="puck-form-row">
