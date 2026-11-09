@@ -229,6 +229,21 @@ Records of significant, non-obvious architectural or design choices made during 
 
 ---
 
+## ADR-19 — The release gate is executable, not a checklist
+
+**Status:** Accepted
+**Context:** Release readiness was tracked as a list of conditions in an internal document: version numbers agreeing across three files, no licensing placeholders, consistent per-file headers, a defensible plugin header, and no internal documents in the distributable. Every one of those is a property that drifts silently — a version bumped in the header but not in `readme.txt`, a header added to 33 files out of 34, a `.distignore` that misses the tracker files that were added last week. A document cannot fail a build, so the check ran only when someone remembered to run it, which is the same as not running it.
+**Decision:** `tools/release-gate.php` (`composer release-check`) asserts every condition and exits non-zero when one fails. CI runs it on every push alongside `tools/build-zip.php`, which refuses to produce a zip at all when the gate fails — so an unpublishable tree cannot be packaged, let alone shipped. `build-zip.php` reads `.distignore`, the same list the gate checks, so the two cannot disagree about what ships.
+**Rationale:** A gate is only worth having if it fails on the defect it describes. Each check was therefore verified in both directions: drifting `Stable tag` to `1.0.0` makes it fail on version consistency, and deleting the copyright lines from `LICENSE` makes it fail on the notice check. The copyright check deliberately ignores the GPL's own `<year>` / `<name of author>` appendix, because matching that would report success on a licence carrying no project notice — a gate that passes on the bug it exists to catch is worse than no gate.
+**Consequences:**
+- Releasing is now `composer release-check && composer build`; both are in CI, so a red branch is visible on the commit that broke it.
+- Bumping a version means updating the plugin header, `PUCK_VERSION`, and `readme.txt`'s `Stable tag` together, or the build fails.
+- Adding a shipped file without a licence header, or a new internal document without a `.distignore` entry, fails the gate rather than being caught at submission time.
+- The gate reads files only and needs no dev dependencies, so it also runs in the minimal PHP 7.4 job.
+**Observed in:** `tools/release-gate.php`, `tools/build-zip.php`, `tools/add-license-headers.php`, `.distignore`, `.github/workflows/ci.yml`, `composer.json`.
+
+---
+
 ## How to write a new ADR
 
 1. Pick the next sequential ID (ADR-13+).

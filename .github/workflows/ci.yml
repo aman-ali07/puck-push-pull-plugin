@@ -42,7 +42,8 @@ jobs:
         run: composer test
 
   quality:
-    name: Coding standards and static analysis (baseline)    runs-on: ubuntu-latest
+    name: Coding standards and static analysis (baseline)
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -67,6 +68,56 @@ jobs:
       - name: PHPStan level 5
         run: composer analyse
         continue-on-error: true
+
+  # Runs on every push, not just tags: the release gate is a property of the
+  # tree, so a broken gate should be visible on the commit that broke it rather
+  # than discovered at the moment of packaging. The build step is what proves a
+  # zip can actually be produced from this tree.
+  release-gate:
+    name: Release gate and distributable build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: openssl, zip
+          coverage: none
+
+      # The gate needs no dev dependencies: it reads files only.
+      - name: Release gate (DEC-004 checklist)
+        run: php tools/release-gate.php
+
+      - name: Build the distributable zip
+        run: php tools/build-zip.php
+
+      - name: Assert the zip unpacks to a single plugin directory
+        run: |
+          set -euo pipefail
+          ls build/
+          unzip -l build/puck-push-pull-*.zip | awk '{print $4}' \
+            | grep -v '^$' | grep -v '^Name$' | grep -v '^----' \
+            | grep -v '^puck-push-pull/' && { echo 'files escaped the plugin directory'; exit 1; } || true
+
+      - name: Assert no internal documents shipped
+        run: |
+          set -euo pipefail
+          for forbidden in TASKS.md DEVLOG.md PRD.md KNOWN_ISSUES.md HANDOFF.md DECISION_LOG.md AGENTS.md composer.json; do
+            if unzip -l build/puck-push-pull-*.zip | grep -q "$forbidden"; then
+              echo "FAIL: $forbidden is in the distributable"
+              exit 1
+            fi
+          done
+
+      - name: Upload the built zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: puck-push-pull-zip
+          path: build/puck-push-pull-*.zip
+          if-no-files-found: error
 
   php74:
     name: PHP 7.4 compatibility (declared minimum)

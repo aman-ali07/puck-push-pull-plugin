@@ -1,0 +1,51 @@
+# Files excluded from the distributed plugin zip.
+#
+# WordPress.org and the release workflow both build from this list, so anything
+# here never reaches a user's site. Internal process documents are excluded for
+# two reasons: they make the package larger than the directory allows, and the
+# business PRD must not be public (DEC-004).
+
+# Internal process documents
+AGENTS.md
+CLAUDE.md
+PRD.md
+Puck_Push_Pull_Complete_PRD.pdf
+TASKS.md
+DEVLOG.md
+HANDOFF.md
+DECISION_LOG.md
+KNOWN_ISSUES.md
+WORKFLOW.md
+docs/internal/
+
+# Developer tooling — never shipped
+composer.json
+composer.lock
+composer.phar
+phpunit.xml
+phpstan.neon
+.phpcs.xml.dist
+tools/
+tests/
+vendor/
+.phpunit.cache/
+.serena/
+.github/
+
+# Repository / editor noise
+.git/
+.gitattributes
+.gitignore
+.distignore
+*.zip
+*.tar
+*.tar.gz
+.DS_Store
+.editorconfig
+
+# Contributor-facing docs that WordPress.org supplies itself
+README.md
+CODE_OF_CONDUCT.md
+CONTRIBUTING.md
+SECURITY.md
+CHANGELOG.md

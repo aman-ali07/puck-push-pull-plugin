@@ -181,6 +181,7 @@ Bug reports beat guesses: use the issue template, and include the audit log line
 ```bash
 # 1. Green everywhere, on both floors
 composer lint && composer test && composer cs && composer analyse
+composer release-check
 tests/e2e/run.sh && tests/e2e/legacy.sh
 
 # 2. Version bump (all four must agree)
@@ -192,15 +193,23 @@ tests/e2e/run.sh && tests/e2e/legacy.sh
 # 3. Regenerate the translation template
 wp i18n make-pot . languages/puck-push-pull.pot --domain=puck-push-pull
 
-# 4. Tag and push the tag — this is what publishes
+# 4. Prove the tree is publishable, then build the package
+composer release-check   # fails on version drift, missing headers, placeholders
+composer build           # writes build/puck-push-pull-<version>.zip
+
+# 5. Tag and push the tag — this is what publishes
 git tag -a v1.1.0 -m "1.1.0"
 git push origin v1.1.0
 ```
 
-Pushing a tag runs `.github/workflows/release.yml`, which builds an installable zip with
-`git archive` (no `vendor/`, no tests, no dev docs) and attaches it to the GitHub release.
-Do not build release zips by hand — a hand-built zip is how `vendor/` and `.git` end up in
-a distributed package.
+Pushing a tag runs `.github/workflows/release.yml`, which re-runs the gates and builds the
+zip with `tools/build-zip.php` — the same script `composer build` uses locally, so the
+released artefact and the one you tested come from one definition of "what ships".
+
+**Do not build release zips by hand.** `.distignore` is what keeps `vendor/`, `tests/`,
+and internal process documents out of the package, and it is honoured by `build-zip.php`
+only. A hand-built zip is how a `TASKS.md` or a `vendor/` directory ends up in a public
+download. The release workflow fails if any of those files appear.
 
 ---
 

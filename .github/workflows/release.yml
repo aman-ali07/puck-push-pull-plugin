@@ -63,20 +63,22 @@ jobs:
       - name: Static analysis
         run: composer analyse
 
-      # `git archive` builds from the committed tree, so git-ignored development
-      # artefacts (vendor/, node_modules/, local notes, secrets) cannot end up in
-      # a distributed package. Hand-built zips are how those leak.
+      # The zip is built by tools/build-zip.php, the same script CI runs, so the
+      # release artefact and the tested artefact are produced by one definition
+      # of "what ships" rather than two. The script reads .distignore and refuses
+      # to build at all if the release gate fails.
+      - name: Release gate
+        run: composer release-check
+
       - name: Build the installable package
         run: |
-          tag="${GITHUB_REF_NAME#v}"
-          mkdir -p build
-          git archive --format=zip --prefix="puck-push-pull/" -o "build/puck-push-pull-$tag.zip" HEAD
-          unzip -l "build/puck-push-pull-$tag.zip" | tail -5
+          composer build
+          ls -l build/
+          unzip -l build/puck-push-pull-*.zip | tail -5
 
-      - name: Refuse a package that would fail to activate
+      - name: Refuse a package that would fail to activate or leaks internals
         run: |
-          tag="${GITHUB_REF_NAME#v}"
-          unzip -q "build/puck-push-pull-$tag.zip" -d /tmp/package
+          unzip -q build/puck-push-pull-*.zip -d /tmp/package
 
           for required in puck-push-pull.php readme.txt LICENSE uninstall.php; do
             if [ ! -f "/tmp/package/puck-push-pull/$required" ]; then
@@ -90,12 +92,20 @@ jobs:
             exit 1
           fi
 
+          # Internal process documents must never reach a public download.
+          for forbidden in TASKS.md DEVLOG.md PRD.md KNOWN_ISSUES.md HANDOFF.md DECISION_LOG.md AGENTS.md WORKFLOW.md; do
+            if [ -f "/tmp/package/puck-push-pull/$forbidden" ]; then
+              echo "::error::$forbidden is an internal document and must not ship."
+              exit 1
+            fi
+          done
+
       - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tag="${GITHUB_REF_NAME#v}"
-          gh release create "v$tag" "build/puck-push-pull-$tag.zip" \
+          gh release create "v$tag" build/puck-push-pull-"$tag".zip \
             --title "Puck Push & Pull $tag" \
             --notes-file "docs/releases/$tag.md" \
             --verify-tag

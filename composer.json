@@ -24,6 +24,8 @@
     "lint": "php tools/lint.php",
     "test": "php vendor/phpunit/phpunit/phpunit --testsuite unit",
     "cs": "php vendor/squizlabs/php_codesniffer/bin/phpcs",
-    "analyse": "php vendor/phpstan/phpstan/phpstan analyse -c phpstan.neon"
+    "analyse": "php vendor/phpstan/phpstan/phpstan analyse -c phpstan.neon",
+    "release-check": "php tools/release-gate.php",
+    "build": "php tools/build-zip.php"
   }
 }

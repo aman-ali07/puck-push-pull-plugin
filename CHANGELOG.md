@@ -49,6 +49,38 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 - `puck_db_version` advances from `1.0.0` to `1.1.0`.
 - `wp_{prefix}puck_logs` adds three **nullable** columns (`correlation_id`, `actor`, `duration`) via idempotent `dbDelta`. Existing rows remain valid; no backfill required. Downgrading is safe because older code ignores the columns.
 
+### Release readiness (2026-11-10)
+
+The 1.1.0 tree is now gated mechanically rather than by checklist:
+
+- **`tools/release-gate.php`** (`composer release-check`) asserts, and fails the build on:
+  version agreement across the plugin header / `PUCK_VERSION` / `readme.txt` `Stable tag` /
+  `CHANGELOG.md`; absence of licensing placeholders; a real `Copyright (C)` notice in
+  `LICENSE`; a GPL header in all 34 shipped PHP files; a `Plugin URI` that is not an
+  unowned wordpress.org slug; `.distignore` coverage of every internal document; and a
+  text domain that loads from the shipped `languages/` directory.
+- **`tools/build-zip.php`** (`composer build`) produces the distributable from
+  `.distignore` and refuses to build when the gate fails, so an unpublishable tree cannot
+  be packaged. Output is namespaced under `puck-push-pull/` and excludes `vendor/`,
+  `tests/`, `tools/`, and every internal process document.
+- **`.distignore`** added — the single definition of what ships, read by the build script
+  and asserted by the release workflow.
+- **Per-file GPLv2 headers** applied to all 34 shipped PHP files
+  (`tools/add-license-headers.php`, idempotent).
+- **`LICENSE`** now carries the project copyright notice naming both holders.
+- **`Plugin URI`** corrected from `https://wordpress.org/plugins/puck-push-pull/` — a slug
+  this project does not control, which would have resolved to another author's plugin —
+  to the real repository.
+- **CI** gains a `release-gate` job that runs the gate and builds the zip on every push,
+  and `.github/workflows/release.yml` now builds with the same script instead of
+  `git archive`, so the released artefact and the tested artefact come from one
+  definition. A malformed `quality` job header in `ci.yml` (two YAML keys on one line)
+  was also fixed; it would have prevented the workflow from parsing.
+- **Barrier test for concurrency** added to the E2E harness: five contenders released at
+  one shared instant, for both the webhook idempotency store and the operation lock,
+  requiring exactly one winner. Mutation-tested so a green result cannot come from
+  sequential launching.
+
 ### Verification performed
 
 - `composer lint` (`tools/lint.php`) reports all 48 PHP files outside `vendor/` as syntax-clean.
@@ -58,12 +90,21 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 
 ### Known gaps still open in this release
 
-- Deployment remains in-place, not staged/atomic (ISSUE-04, deferred to 1.2.0).
-- Rollback does not remove files added after the snapshot (ISSUE-05, deferred to 1.2.0).
-- `last_commit_sha` still conflates pushed/deployed state (ISSUE-07, deferred to 1.2.0).
-- Webhook replay/idempotency and per-repo locks are not implemented (ISSUE-08, deferred to 1.2.0).
-- Salt-rotation recovery UI is not implemented (ISSUE-17, deferred to 1.2.0).
-- Integration/E2E and provider contract tests are not implemented (ISSUE-19, partially fixed).
+Most of the gaps originally listed here were closed before release; the list below is the
+current, verified state rather than the original draft.
+
+- The `rename()` inside WordPress's upgrader is not replaced, so a failure mid-extraction
+  is covered by the snapshot rather than prevented (ISSUE-04). Staged-package validation
+  runs *before* the move, and the post-deploy health check covers what only appears after.
+- Salt-rotation recovery is a documented procedure plus detection, not a "rotate and
+  re-verify" button (ISSUE-17, deferred to 1.2.0).
+- Gitignore matching implements a documented subset of the Git spec, not the full spec
+  (TASK-23, deferred to 1.2.0).
+- Provider drivers are covered by contract tests with mocked HTTP. No live API call is
+  made against any provider, so "implemented" is not "verified against the real service"
+  for the eight drivers.
+- Concurrency is proven for N processes on one host under one database, not for
+  multi-host contention against a shared database.
 
 ---
 

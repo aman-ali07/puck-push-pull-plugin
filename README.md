@@ -161,6 +161,8 @@ composer lint      # php -l across the repository (Linux, macOS, Windows)
 composer test      # PHPUnit unit suite
 composer cs        # WordPress Coding Standards (PHPCS)
 composer analyse   # PHPStan level 5 with the WordPress extension
+composer release-check  # is this tree publishable? (DEC-004 gate)
+composer build     # build/puck-push-pull-<version>.zip via .distignore
 ```
 
 These Composer scripts are OS-neutral; `CONTRIBUTING.md` covers Windows/PowerShell specifics. The unit suite uses PHPUnit 10.5 + Brain Monkey and does not require a WordPress install.
@@ -176,6 +178,19 @@ tests/e2e/legacy.sh       # the same assertions on the declared floor: PHP 7.4 /
 The deploy path is proven this way rather than mocked: `TESTING.md` records exactly what each
 suite establishes, and what it does not.
 
+### Building the distributable
+
+```bash
+composer release-check   # DEC-004 gate: version agreement, licences, no placeholders
+composer build           # build/puck-push-pull-<version>.zip
+```
+
+`build-zip.php` packages from `.distignore`, so `vendor/`, `tests/`, `tools/`, and every
+internal process document are excluded, and the archive carries explicit directory entries
+so WordPress's own `unzip_file()` can install it. **Verified:** the built zip installs and
+activates on a clean `wordpress:php8.2` install with no source tree mounted, creating all
+three tables and registering the `wp puck` commands — not merely "the zip was produced".
+
 ---
 
 ## Contributing
@@ -186,4 +201,9 @@ Contributions are welcome. Read `CONTRIBUTING.md` before opening a pull request,
 
 ## Author & License
 
-Crafted by [Harsh Trivedi](https://harsh98trivedi.github.io/). Licensed under **GPLv2 or later** — see [LICENSE](LICENSE).
+Originally created by [Harsh Trivedi](https://harsh98trivedi.github.io/); 1.1.0 hardening and
+maintenance by [Aman Ali](https://github.com/aman-ali07). Both are recorded as copyright
+holders in [LICENSE](LICENSE).
+
+Licensed under **GPLv2 or later**. Every shipped PHP file carries the licence header, and
+`composer release-check` fails the build if one does not.
