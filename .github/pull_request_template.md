@@ -26,7 +26,7 @@ composer analyse
 - [ ] Secret vault or key derivation (`class-puck-secret-vault.php`)
 - [ ] Webhook verification (`verify_webhook_signature()`, raw body handling)
 - [ ] REST permissions (`current_user_can( 'manage_options' )`)
-- [ ] Database schema or migrations (`class-puck-activator.php`, `DATABASE.md`)
+- [ ] Database schema or migrations (`class-puck-activator.php`, `PUCK_DB_VERSION`)
 - [ ] Provider driver
 - [ ] None of the above
 
@@ -35,6 +35,6 @@ composer analyse
 - [ ] Focused diff — no unrelated reformatting or cleanup
 - [ ] A test fails before this change and passes after it
 - [ ] E2E evidence attached if deployment, backup, or webhook code changed
-- [ ] Docs updated where the change is visible: `ARCHITECTURE.md`, `DATABASE.md`, `API.md`, `SECURITY.md`, `TESTING.md`
+- [ ] Docs updated where the change is visible: `SECURITY.md` for security-relevant changes, `docs/DECISIONS.md` for a non-obvious architectural choice
 - [ ] No new runtime dependency (no Composer package, no npm, no build step, no CDN)
 - [ ] PHP 7.4 compatible, no hardcoded credentials, nothing secret logged or returned

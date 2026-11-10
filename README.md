@@ -302,8 +302,8 @@ tests/e2e/legacy.sh     # the declared floor: PHP 7.4 / WordPress 6.0
 ```
 
 The deploy path is proved this way rather than mocked — a real `Plugin_Upgrader` installs a real
-package, and a deliberately broken one must be refused and rolled back. `TESTING.md` states
-exactly what each suite establishes and what it does not.
+package, and a deliberately broken one must be refused and rolled back. Each suite's header
+states exactly what it establishes and what it does not.
 
 ### Building a release
 

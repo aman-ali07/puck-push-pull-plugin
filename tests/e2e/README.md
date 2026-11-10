@@ -213,8 +213,8 @@ tests/e2e/provider-live-gitlab.sh
 The pass criterion is the trailing `PROVIDER_SUMMARY checks=20 failures=0` line,
 not the shell exit code (`wp eval-file` cannot set it), and the write round trip
 must have actually executed rather than been reported as a skip — this is the
-write lane. Until it runs green, GitLab stays "unverified live today" in
-`TESTING.md`; the earlier 20/20 record does not describe the current code.
+write lane. Until it runs green, GitLab stays "unverified live today"; the
+earlier 20/20 record does not describe the current code.
 
 Two drivers can be verified end to end without a hosted account, because the
 software itself can run locally. Each script provisions a throwaway user, token
@@ -321,7 +321,7 @@ Two harness notes, both learned the hard way:
 **Executed and green.** The 8.x stack ran `== 7 passed, 0 failed ==` (47 `ok`
 lines, 0 `FAIL`), covering the schema, the upgrade path, the backup guards, the
 full deploy path, the barrier section, and the CLI exit codes. The legacy floors
-run separately (`legacy.sh`) and are recorded in `TESTING.md` and `DEVLOG.md`.
+run separately (`legacy.sh`) and are recorded in the maintainer's testing notes.
 
 The first run of any new check here should still be treated as an experiment —
 two of the harness's own bugs were found only by executing it. Report what

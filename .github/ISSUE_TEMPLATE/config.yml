@@ -6,5 +6,5 @@ contact_links:
     url: https://github.com/aman-ali07/Puck-Push-Pull/security/policy
     about: Do not open a public issue for a security problem. Use the private channel in SECURITY.md.
   - name: How the plugin works
-    url: https://github.com/aman-ali07/Puck-Push-Pull/blob/main/ARCHITECTURE.md
-    about: Component responsibilities, data flow, and the decisions behind them.
+    url: https://github.com/aman-ali07/Puck-Push-Pull/blob/main/docs/DECISIONS.md
+    about: The architectural decisions behind the component boundaries and data flow.

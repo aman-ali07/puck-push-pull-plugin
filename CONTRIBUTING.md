@@ -148,9 +148,8 @@ fails before the fix.
 2. Add a test that fails before your fix and passes after it. For anything touching
    deployment, backups, the vault, or webhook verification, also state which E2E
    assertion covers it.
-3. Update the docs the change affects: `ARCHITECTURE.md` for structure, `DATABASE.md` for
-   schema, `API.md` for routes/CLI, `SECURITY.md` for anything security-relevant,
-   `TESTING.md` for what is now proven.
+3. Update the docs the change affects: `SECURITY.md` for anything security-relevant, and
+   `docs/DECISIONS.md` when you make a non-obvious architectural choice.
 4. Describe how you verified it. "Tests pass" is not enough for a claim about runtime
    behaviour — paste the command and its result.
 

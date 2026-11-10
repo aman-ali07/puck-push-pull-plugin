@@ -28,6 +28,21 @@ WORKFLOW.md
 # file; the explicit entries above cover what is actually meant.
 docs/internal/
 
+# Design documents — maintained on the owner's machine, not in the repository
+#
+# These are working reference material rather than product source: they describe
+# internals for one maintainer, and they go stale faster than the code they
+# describe. They were removed from both the tree and the history on the owner's
+# request, and are kept locally. `.distignore` still lists them, so they never
+# reach a release package even though they sit in the working directory.
+API.md
+ARCHITECTURE.md
+DATABASE.md
+DEPLOYMENT.md
+DESIGN_SYSTEM.md
+TECH_STACK.md
+TESTING.md
+
 # AI Tooling & Local Development Artifacts
 .opencode/
 *.code-workspace
