@@ -37,6 +37,30 @@ defined( 'ABSPATH' ) || exit;
 class Puck_Push_Manager {
 
 	/**
+	 * Maximum files carried by one commit request.
+	 *
+	 * Providers take the whole change set in a single call, so a first push of a
+	 * large plugin put every file in one request body and could exceed the
+	 * provider's body limit or the 35-second HTTP timeout, failing an otherwise
+	 * valid push with an opaque transport error.
+	 *
+	 * @var int
+	 */
+	const MAX_FILES_PER_COMMIT = 100;
+
+	/**
+	 * Maximum bytes of file content carried by one commit request.
+	 *
+	 * Ten megabytes of content plus base64/multipart overhead, which is well
+	 * inside the documented limits of every supported provider. A single file
+	 * larger than this is still pushed on its own rather than dropped: the
+	 * scanner already refuses anything over 15 MB.
+	 *
+	 * @var int
+	 */
+	const MAX_BYTES_PER_COMMIT = 10485760;
+
+	/**
 	 * Repository registry.
 	 *
 	 * @var Puck_Repository_Registry
@@ -119,6 +143,49 @@ class Puck_Push_Manager {
 		} finally {
 			Puck_Operation_Lock::release( $repo_id, $lock );
 		}
+	}
+
+	/**
+	 * Splits a change set into commit-sized batches.
+	 *
+	 * Two budgets apply, files and bytes, because they fail differently: a
+	 * provider can reject a request for too many entries, or spend the HTTP
+	 * timeout streaming a body that is too large. Deletes carry no content, so
+	 * they only consume the file budget.
+	 *
+	 * A batch always holds at least one file, so a single file larger than the
+	 * byte budget is pushed alone instead of being skipped. The per-file 15 MB
+	 * refusal in push_locked() bounds how large that can be.
+	 *
+	 * @param array<int, array{path: string, content: string, action: string}> $files Change payload.
+	 * @return array<int, array<int, array{path: string, content: string, action: string}>> Batches, in order.
+	 */
+	protected function batch_payload( array $files ) {
+		$batches = array();
+		$batch   = array();
+		$bytes   = 0;
+
+		foreach ( $files as $file ) {
+			$size = isset( $file['content'] ) && is_string( $file['content'] ) ? strlen( $file['content'] ) : 0;
+
+			$full = ! empty( $batch )
+				&& ( count( $batch ) >= self::MAX_FILES_PER_COMMIT || ( $bytes + $size ) > self::MAX_BYTES_PER_COMMIT );
+
+			if ( $full ) {
+				$batches[] = $batch;
+				$batch     = array();
+				$bytes     = 0;
+			}
+
+			$batch[] = $file;
+			$bytes  += $size;
+		}
+
+		if ( ! empty( $batch ) ) {
+			$batches[] = $batch;
+		}
+
+		return $batches;
 	}
 
 	/**
@@ -286,15 +353,74 @@ class Puck_Push_Manager {
 			);
 		}
 
-		// 5. Dispatch commit to provider.
-		$push_result = $provider->push_commit( $repo, $files_payload, $message, $branch );
-		if ( is_wp_error( $push_result ) ) {
-			$this->record_push_failure( $repo, $repo_id, 'Push failed: ' . $push_result->get_error_message() );
+		// 5. Dispatch the changes, one bounded commit at a time.
+		//
+		// A push that spans several commits is not atomic: if a later batch is
+		// rejected, the earlier commits are already on the remote branch. Nothing
+		// local is advanced in that case, so the branch head no longer matches
+		// last_pushed_sha and the next push refuses on divergence until the
+		// operator pulls those commits. That is the safe failure: it stops the
+		// next attempt from replaying creates for files that now exist remotely.
+		$batches     = $this->batch_payload( $files_payload );
+		$batch_count = count( $batches );
+		$new_sha     = '';
 
-			return $push_result;
+		foreach ( $batches as $index => $batch ) {
+			$batch_message = 1 === $batch_count
+				? $message
+				: sprintf( '%s (part %d/%d)', $message, $index + 1, $batch_count );
+
+			$push_result = $provider->push_commit( $repo, $batch, $batch_message, $branch );
+
+			if ( is_wp_error( $push_result ) ) {
+				$partial = $index > 0;
+
+				$this->record_push_failure(
+					$repo,
+					$repo_id,
+					$partial
+						? sprintf(
+							'Push stopped at part %d of %d: %s. Parts 1-%d are already on %s; pull/deploy that revision before pushing again.',
+							$index + 1,
+							$batch_count,
+							$push_result->get_error_message(),
+							$index,
+							$branch
+						)
+						: 'Push failed: ' . $push_result->get_error_message()
+				);
+
+				if ( ! $partial ) {
+					return $push_result;
+				}
+
+				return new WP_Error(
+					'puck_push_partial',
+					sprintf(
+						'Pushed %d of %d commits, then the provider rejected part %d: %s. Pull/deploy %s to bring the local baseline up to the remote branch, then push the remainder.',
+						$index,
+						$batch_count,
+						$index + 1,
+						$push_result->get_error_message(),
+						$branch
+					),
+					array(
+						'cause'       => $push_result->get_error_code(),
+						'committed'   => $index,
+						'total'       => $batch_count,
+						'remote_head' => $new_sha,
+					)
+				);
+			}
+
+			if ( ! empty( $push_result['new_commit_sha'] ) ) {
+				$new_sha = $push_result['new_commit_sha'];
+			}
 		}
 
-		$new_sha = isset( $push_result['new_commit_sha'] ) ? $push_result['new_commit_sha'] : 'pushed';
+		if ( '' === $new_sha ) {
+			$new_sha = 'pushed';
+		}
 
 		// 6. Update local state (.gitcommit, DB manifest, and registry status).
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- writes a plain stamp file next to the synced entity; WP_Filesystem adds no capability handling for plugin-owned paths.

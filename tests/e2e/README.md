@@ -177,7 +177,7 @@ Record the outcome so "implemented" and "verified" stay distinguishable:
 | Driver | Date | WordPress / PHP | Result | Notes |
 |---|---|---|---|---|
 | GitHub | 2026-11-10 | 7.1.4 / 8.2 | **18/18 checks, run twice** | Disposable private repo. Push, read-back, archive URL, webhook HMAC, full `execute_push()` through the vault and manifest. |
-| Gitea | 2026-11-10 | 7.1.4 / 8.2 | **20/20 checks** (19 real, 1 labelled skip) | `provider-live-gitea.sh` against `gitea/gitea:1.24` run from this compose file. Found ISSUE-36: pushes wrote empty files until the shared transport labelled its JSON body. |
+| Gitea | 2026-11-10 | 7.1.4 / 8.2 | **22/22 checks** (21 real, 1 labelled skip) with `PUCK_LIVE_FILES=150`, and 20/20 at the default two-file theme | `provider-live-gitea.sh` against `gitea/gitea:1.24` run from this compose file. Found ISSUE-36: pushes wrote empty files until the shared transport labelled its JSON body. The 150-file run pushed two commits and both the first and last files survived, which is the live proof that the batches chain. |
 | GitLab (self-hosted CE) | 2026-11-10 | 7.1.4 / 8.2 | **20/20 checks** (18 real, 2 labelled skips) | `provider-live-gitlab.sh` against `gitlab/gitlab-ce:19.4.5-ce.0`. |
 | GitLab.com | 2026-11-10 | 7.1.4 / 8.2 | read-only: 11 checks (7 real, 4 labelled skips) | Public project `gitlab-org/gitlab`, no token. Write needs a project access token. |
 | Codeberg | 2026-11-10 | 7.1.4 / 8.2 | read-only: 11 checks (8 real, 3 labelled skips) | `https://codeberg.org/api/v1`, public `forgejo/forgejo`, no token. Write needs an account. |
@@ -243,6 +243,7 @@ Environment the harness understands:
 | `PUCK_LIVE_PROJECT` / `PUCK_LIVE_REGION` | `metadata.project` (Azure) and `metadata.region` (AWS). |
 | `PUCK_LIVE_FILE` | Existing path for the read-only raw-file check. |
 | `PUCK_LIVE_READ_ONLY` | Set to `1` to require a public repository and skip writes. |
+| `PUCK_LIVE_FILES` | Generates N `part-NNNN.php` files in the pushed theme, so the push spans more than one commit. Above 100 files the lane then reads back a file from the first commit and one from the last, which is the only evidence that the batches chained instead of the later commit dropping the earlier files. |
 
 `PUCK_LIVE_ENTERPRISE_URL`, `PUCK_LIVE_PROJECT` and `PUCK_LIVE_REGION` are also
 written into the registry record by the full-push section, because a record that

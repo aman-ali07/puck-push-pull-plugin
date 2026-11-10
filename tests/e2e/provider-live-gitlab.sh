@@ -110,6 +110,7 @@ PUCK_LIVE_TOKEN="$TOKEN" docker compose run -T --rm \
 	-e PUCK_LIVE_REPO="$PROJECT" \
 	-e PUCK_LIVE_BRANCH="$BRANCH" \
 	-e PUCK_LIVE_ENTERPRISE_URL=http://gitlab \
+	-e PUCK_LIVE_FILES="${PUCK_LIVE_FILES:-}" \
 	cli eval-file wp-content/plugins/puck-push-pull/tests/e2e/provider-live.php 2>&1 | tee "$LOG"
 set -e
 

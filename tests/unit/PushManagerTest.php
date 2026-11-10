@@ -10,6 +10,7 @@ declare( strict_types=1 );
 namespace Puck\Tests\Unit;
 
 use Brain\Monkey\Functions;
+use Puck\Tests\Support\FakeProvider;
 use Puck\Tests\Support\WpdbStub;
 use Puck\Tests\TestCase;
 
@@ -20,6 +21,9 @@ final class PushManagerTest extends TestCase {
 
 	/** @var WpdbStub */
 	private $wpdb;
+
+	/** @var \Puck_Git_Provider_Interface|null Driver registered before the test replaced it. */
+	private $original_provider;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -44,6 +48,12 @@ final class PushManagerTest extends TestCase {
 		Functions\when( 'wp_json_encode' )->alias( 'json_encode' );
 		Functions\when( 'current_time' )->justReturn( '2026-11-06 12:00:00' );
 		Functions\when( 'get_current_user_id' )->justReturn( 0 );
+		Functions\when( 'trailingslashit' )->alias(
+			static function ( $value ) {
+				return rtrim( (string) $value, '/\\' ) . '/';
+			}
+		);
+		Functions\when( 'delete_transient' )->justReturn( true );
 
 		$this->tmp_dir = sys_get_temp_dir() . '/puck-push-' . bin2hex( random_bytes( 4 ) );
 		mkdir( $this->tmp_dir, 0777, true );
@@ -52,6 +62,11 @@ final class PushManagerTest extends TestCase {
 	}
 
 	protected function tearDown(): void {
+		if ( null !== $this->original_provider ) {
+			$this->register_provider( $this->original_provider );
+			$this->original_provider = null;
+		}
+
 		$this->remove_dir( $this->tmp_dir );
 		parent::tearDown();
 	}
@@ -179,20 +194,169 @@ final class PushManagerTest extends TestCase {
 	private $status_writes;
 
 	/**
+	 * A first push of a large plugin used to put every file in one request.
+	 * Providers take the whole change set in a single call, so a tree with many
+	 * files could exceed the request body limit or the 35-second HTTP timeout
+	 * and fail with an opaque transport error. The change set is now split into
+	 * bounded commits, each labelled so the history says which part it is.
+	 */
+	public function test_a_large_delta_is_pushed_as_bounded_commits(): void {
+		$count = \Puck_Push_Manager::MAX_FILES_PER_COMMIT * 2 + 50;
+
+		for ( $i = 1; $i <= $count; $i++ ) {
+			file_put_contents( sprintf( '%s/file-%03d.php', $this->tmp_dir, $i ), "<?php // {$i}\n" );
+		}
+
+		$provider = new FakeProvider();
+		$this->use_provider( $provider );
+		$registry = new \ArrayObject();
+
+		\Puck_Plugin::instance();
+
+		$push   = new \Puck_Push_Manager( $this->registry_for( $this->tmp_dir, '', '', $registry ), new \Puck_Manifest_Scanner() );
+		$result = $push->execute_push( 'theme-demo', 'Initial import', 'main', true );
+
+		$this->assertIsArray( $result );
+		$this->assertCount( 3, $provider->pushes, 'Three calls for 250 files at 100 per commit.' );
+
+		$sent = 0;
+		foreach ( $provider->pushes as $index => $call ) {
+			$this->assertLessThanOrEqual( \Puck_Push_Manager::MAX_FILES_PER_COMMIT, count( $call['files'] ) );
+			$this->assertStringContainsString(
+				sprintf( '(part %d/3)', $index + 1 ),
+				$call['message'],
+				'Each commit must say which part of the push it is, or the history cannot be read in order.'
+			);
+			$sent += count( $call['files'] );
+		}
+
+		$this->assertSame( $count, $sent, 'Every file must be pushed exactly once.' );
+
+		// The recorded revision must be the head of the last commit, not the first.
+		$this->assertSame(
+			array(
+				'remote_head' => 'sha-3',
+				'pushed'      => 'sha-3',
+				'deployed'    => 'sha-3',
+			),
+			$registry[0]
+		);
+		$this->assertSame( 'sha-3', file_get_contents( $this->tmp_dir . '/.gitcommit' ) );
+	}
+
+	/**
+	 * The file budget alone is not enough: a few large files exceed the byte
+	 * budget long before the file count. Two 4 MB files fit in one commit, the
+	 * third crosses the 10 MB budget and starts the next one.
+	 */
+	public function test_a_batch_is_split_by_content_size(): void {
+		for ( $i = 1; $i <= 3; $i++ ) {
+			file_put_contents( sprintf( '%s/asset-%d.bin', $this->tmp_dir, $i ), str_repeat( 'x', 4 * 1024 * 1024 ) );
+		}
+
+		$provider = new FakeProvider();
+		$this->use_provider( $provider );
+
+		\Puck_Plugin::instance();
+
+		$push = new \Puck_Push_Manager( $this->registry_for( $this->tmp_dir ), new \Puck_Manifest_Scanner() );
+		$push->execute_push( 'theme-demo', 'Assets', 'main', true );
+
+		$this->assertCount( 2, $provider->pushes );
+		$this->assertCount( 2, $provider->pushes[0]['files'], '8 MB still fits in one commit.' );
+		$this->assertCount( 1, $provider->pushes[1]['files'] );
+	}
+
+	/**
+	 * A file bigger than the byte budget is pushed alone rather than dropped:
+	 * the per-file refusal is 15 MB, so an 11 MB file is legal and must go out
+	 * in a single-file commit instead of silently disappearing from the push.
+	 */
+	public function test_a_file_larger_than_the_batch_budget_is_pushed_alone(): void {
+		file_put_contents( $this->tmp_dir . '/video.mp4', str_repeat( 'v', 11 * 1024 * 1024 ) );
+
+		$provider = new FakeProvider();
+		$this->use_provider( $provider );
+
+		\Puck_Plugin::instance();
+
+		$push = new \Puck_Push_Manager( $this->registry_for( $this->tmp_dir ), new \Puck_Manifest_Scanner() );
+		$push->execute_push( 'theme-demo', 'Media', 'main', true );
+
+		$this->assertCount( 1, $provider->pushes );
+		$this->assertSame( 'video.mp4', $provider->pushes[0]['files'][0]['path'] );
+		$this->assertSame(
+			'Media',
+			$provider->pushes[0]['message'],
+			'A single commit must keep the exact message, without a part suffix.'
+		);
+	}
+
+	/**
+	 * A push spanning several commits is not atomic. When a later commit is
+	 * rejected the earlier ones are already on the branch, so the caller must be
+	 * told the push was partial and nothing local may be advanced: leaving the
+	 * baseline alone is what makes the next push refuse on divergence instead of
+	 * replaying creates for files that now exist remotely.
+	 */
+	public function test_a_failure_in_a_later_commit_reports_the_push_as_partial(): void {
+		$count = \Puck_Push_Manager::MAX_FILES_PER_COMMIT * 2 + 50;
+
+		for ( $i = 1; $i <= $count; $i++ ) {
+			file_put_contents( sprintf( '%s/file-%03d.php', $this->tmp_dir, $i ), "<?php // {$i}\n" );
+		}
+
+		$provider                = new FakeProvider();
+		$provider->fail_on_call  = 2;
+		$provider->failure_message = 'File already exists.';
+		$this->use_provider( $provider );
+		$registry = new \ArrayObject();
+
+		\Puck_Plugin::instance();
+
+		$push   = new \Puck_Push_Manager( $this->registry_for( $this->tmp_dir, '', '', $registry ), new \Puck_Manifest_Scanner() );
+		$result = $push->execute_push( 'theme-demo', 'Initial import', 'main', true );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'puck_push_partial', $result->get_error_code() );
+		$this->assertSame( 1, $result->get_error_data()['committed'] );
+		$this->assertSame( 3, $result->get_error_data()['total'] );
+		$this->assertSame( 'puck_provider_rejected', $result->get_error_data()['cause'] );
+		$this->assertSame( 'sha-1', $result->get_error_data()['remote_head'] );
+
+		// Nothing local advanced: no revisions recorded, no stamp written.
+		$this->assertCount( 0, $registry );
+		$this->assertFileDoesNotExist( $this->tmp_dir . '/.gitcommit' );
+
+		// The failure is on record, naming the part that stopped the push.
+		$this->assertCount( 1, $this->wpdb->inserts );
+		$this->assertSame( 'failed', $this->wpdb->inserts[0]['data']['status'] );
+		$this->assertStringContainsString( 'part 2 of 3', $this->wpdb->inserts[0]['data']['message'] );
+
+		$messages = array_column( $this->status_writes->getArrayCopy(), 2 );
+		$this->assertNotEmpty( $messages );
+		$this->assertStringContainsString( 'part 2 of 3', (string) end( $messages ) );
+	}
+
+	/**
 	 * Registry double factory.
 	 *
-	 * @param string $dir     Directory the fake repository is mapped to.
-	 * @param string $status  Status the record is already in.
-	 * @param string $message Message the record already carries.
+	 * @param string                                                 $dir        Directory the fake repository is mapped to.
+	 * @param string                                                 $status     Status the record is already in.
+	 * @param string                                                 $message    Message the record already carries.
+	 * @param \ArrayObject<int, array<string, string>>|null          $revisions  Optional revision log.
 	 * @return \Puck_Repository_Registry
 	 */
-	private function registry_for( string $dir, string $status = '', string $message = '' ): \Puck_Repository_Registry {
-		return new class( $dir, $this->status_writes, $status, $message ) extends \Puck_Repository_Registry {
+	private function registry_for( string $dir, string $status = '', string $message = '', ?\ArrayObject $revisions = null ): \Puck_Repository_Registry {
+		return new class( $dir, $this->status_writes, $status, $message, $revisions ?? new \ArrayObject() ) extends \Puck_Repository_Registry {
 			/** @var string */
 			private $dir;
 
 			/** @var \ArrayObject<int, array{0: string, 1: string, 2: string}> */
 			private $writes;
+
+			/** @var \ArrayObject<int, array<string, string>> */
+			private $revisions;
 
 			/**
 			 * The status the record is already in, as a previous push left it.
@@ -206,14 +370,16 @@ final class PushManagerTest extends TestCase {
 			private $state;
 
 			/**
-			 * @param string                                                 $dir     Entity directory.
-			 * @param \ArrayObject<int, array{0: string, 1: string, 2: string}> $writes  Status write log.
-			 * @param string                                                 $status  Current status.
-			 * @param string                                                 $message Current status message.
+			 * @param string                                                 $dir       Entity directory.
+			 * @param \ArrayObject<int, array{0: string, 1: string, 2: string}> $writes    Status write log.
+			 * @param string                                                 $status    Current status.
+			 * @param string                                                 $message   Current status message.
+			 * @param \ArrayObject<int, array<string, string>>                $revisions Revision log.
 			 */
-			public function __construct( $dir, $writes, $status, $message ) {
-				$this->dir    = $dir;
-				$this->writes = $writes;
+			public function __construct( $dir, $writes, $status, $message, $revisions ) {
+				$this->dir       = $dir;
+				$this->writes    = $writes;
+				$this->revisions = $revisions;
 				$this->state  = array(
 					'status'  => $status,
 					'message' => $message,
@@ -253,7 +419,52 @@ final class PushManagerTest extends TestCase {
 			public function get_entity_path( $repo ) {
 				return $this->dir;
 			}
+
+			/**
+			 * Records revisions instead of saving the option.
+			 *
+			 * @param string $id        Repository ID.
+			 * @param array  $revisions Revision map.
+			 * @return bool
+			 */
+			public function record_revisions( $id, array $revisions ) {
+				$this->revisions[] = $revisions;
+				return true;
+			}
 		};
+	}
+
+	/**
+	 * Replaces the registered driver for the duration of one test.
+	 *
+	 * `execute_push()` resolves the driver through the plugin container, so the
+	 * double has to be installed there rather than passed in.
+	 *
+	 * @param \Puck_Git_Provider_Interface $provider Driver to install.
+	 * @return void
+	 */
+	private function use_provider( \Puck_Git_Provider_Interface $provider ): void {
+		if ( null === $this->original_provider ) {
+			$this->original_provider = puck_push_pull()->get_provider( 'github' );
+		}
+
+		$this->register_provider( $provider );
+	}
+
+	/**
+	 * Writes a driver into the container's provider map.
+	 *
+	 * @param \Puck_Git_Provider_Interface $provider Driver to register.
+	 * @return void
+	 */
+	private function register_provider( \Puck_Git_Provider_Interface $provider ): void {
+		$container = puck_push_pull();
+		$property  = new \ReflectionProperty( \Puck_Plugin::class, 'providers' );
+		$property->setAccessible( true );
+
+		$providers              = $property->getValue( $container );
+		$providers['github']    = $provider;
+		$property->setValue( $container, $providers );
 	}
 
 	private function remove_dir( string $dir ): void {

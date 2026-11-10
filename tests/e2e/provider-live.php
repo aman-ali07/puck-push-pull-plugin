@@ -569,6 +569,15 @@ if ( $read_only ) {
 	file_put_contents( $theme_dir . '/style.css', $style_css );
 	file_put_contents( $theme_dir . '/index.php', "<?php\n" );
 
+	// PUCK_LIVE_FILES pushes a tree larger than one commit can carry, which is
+	// the only way to prove the batches chain: every provider resolves a commit
+	// parent from the live branch head, so a second commit that reused the first
+	// parent would either be rejected or silently drop the earlier files.
+	$file_count = (int) getenv( 'PUCK_LIVE_FILES' );
+	for ( $i = 1; $i <= $file_count; $i++ ) {
+		file_put_contents( sprintf( '%s/part-%04d.php', $theme_dir, $i ), "<?php // part {$i}\n" );
+	}
+
 	$plugin   = puck_push_pull();
 	$registry = $plugin->registry;
 
@@ -596,6 +605,22 @@ if ( $read_only ) {
 	);
 
 	$pushed = $plugin->push_manager->execute_push( 'theme-' . $slug, 'puck live: full push', $branch, true );
+	if ( $file_count > \Puck_Push_Manager::MAX_FILES_PER_COMMIT ) {
+		$first = $provider->get_file_content( $config, 'part-0001.php', $branch );
+		$last  = $provider->get_file_content( $config, sprintf( 'part-%04d.php', $file_count ), $branch );
+
+		puck_live_check(
+			'a file from the first commit survived the later commits',
+			is_string( $first ) && false !== strpos( $first, 'part 1' ),
+			puck_live_describe( $first )
+		);
+		puck_live_check(
+			'a file from the last commit is on the branch',
+			is_string( $last ) && false !== strpos( $last, 'part ' . $file_count ),
+			puck_live_describe( $last )
+		);
+	}
+
 	puck_live_check(
 		'execute_push succeeds end to end',
 		! is_wp_error( $pushed ) && ! empty( $pushed['new_commit_sha'] ),

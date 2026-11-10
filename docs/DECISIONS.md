@@ -306,6 +306,54 @@ hosted services with no live record at all.
 
 ---
 
+## ADR-22 — A large push is several commits, and a partial push is reported as such
+
+**Status:** Accepted
+**Context:** A push sent the whole change set to `push_commit()` in one call, so a
+first push of a large plugin was one request containing every file. The failure
+mode depends on the driver: GitHub, GitLab, Bitbucket, Azure and AWS put every
+file in a single body, and past some size that body either exceeds the provider's
+limit or spends the 35-second HTTP timeout; Gitea and Codeberg issue one call per
+file, so the request stays small but the total time grows without a budget. In
+the single-body case the operator saw an opaque transport error for a push that
+was otherwise valid, and in either case nothing recorded how far the push got.
+
+**Decision:** `Puck_Push_Manager::batch_payload()` splits the change set into
+commits of at most `MAX_FILES_PER_COMMIT` (100) files and
+`MAX_BYTES_PER_COMMIT` (10 MB) of content, dispatched in order, each labelled
+`<message> (part n/m)`. A file is never split across batches, and a batch always
+holds at least one file, so a single file larger than the byte budget is pushed
+alone rather than skipped — the 15 MB per-file refusal bounds that case. A
+rejected middle batch returns `puck_push_partial` naming the part that failed
+and the revision already on the branch, and advances nothing locally.
+
+**Rationale:** Splitting by both files and bytes is necessary because they fail
+differently — entry-count limits and body-size limits are different ceilings —
+and because deletes consume only the first. Making the push non-atomic is the
+real cost, so it had to be paid down rather than hidden: with nothing local
+advanced, the branch head no longer equals `last_pushed_sha`, and the existing
+divergence guard refuses the next push until the pushed commits are pulled. That
+is what stops a retry from replaying `create` actions for files that now exist
+remotely, which GitLab rejects outright. Every driver resolves its commit parent
+from the live branch head at call time, so batches chain without the manager
+threading a parent SHA between them — verified against a real Gitea server by
+pushing 150 files and reading back a file from the first *and* last commit.
+
+**Consequences:**
+- One push can now produce several audit-visible commits; the status message
+  still counts files, not commits, and each commit message carries `(part n/m)`.
+- A partial push requires a pull/deploy before the remainder can be pushed. That
+  is deliberate and is stated in the error message and in `API.md`.
+- The limits are constants, not settings: no operator has asked to tune them, and
+  a wrong value is a silent timeout rather than a visible failure.
+- Only the push path is batched. Deploy still installs a single pinned revision,
+  which is the head of the last batch.
+
+**Observed in:** `includes/class-puck-push-manager.php`, `tests/unit/PushManagerTest.php`,
+`tests/e2e/provider-live.php` (`PUCK_LIVE_FILES`), `ARCHITECTURE.md`, `API.md`.
+
+---
+
 ## How to write a new ADR
 
 1. Pick the next sequential ID (ADR-13+).

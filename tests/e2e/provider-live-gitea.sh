@@ -100,6 +100,7 @@ PUCK_LIVE_TOKEN="$TOKEN" docker compose run -T --rm \
 	-e PUCK_LIVE_REPO="$REPO" \
 	-e PUCK_LIVE_BRANCH=main \
 	-e PUCK_LIVE_ENTERPRISE_URL=http://gitea:3000 \
+	-e PUCK_LIVE_FILES="${PUCK_LIVE_FILES:-}" \
 	cli eval-file wp-content/plugins/puck-push-pull/tests/e2e/provider-live.php 2>&1 | tee "$LOG"
 set -e
 

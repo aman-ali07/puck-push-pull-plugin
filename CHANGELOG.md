@@ -34,6 +34,25 @@ section describes work landed on `release/1.1.0` after the `v1.1.0` tag).
   The check now runs only for HMAC schemes and adds a missing-signature check that
   holds for every scheme.
 
+### Changed
+
+- **Large pushes are split into bounded commits.** A change set used to be one
+  commit request whatever its size, so a first push of a large plugin put every
+  file in one body and could exceed a provider's request limit or the 35-second
+  HTTP timeout, failing a valid push with an opaque transport error. The change
+  set is now sent in commits of at most
+  `Puck_Push_Manager::MAX_FILES_PER_COMMIT` (100) files and
+  `MAX_BYTES_PER_COMMIT` (10 MB) of content, each labelled `<message> (part n/m)`.
+  A file is never split and a single file larger than the byte budget is pushed
+  alone, so nothing is silently dropped; the existing 15 MB per-file refusal
+  bounds that case. Every driver resolves the parent from the live branch head,
+  so the batches chain correctly.
+- **A push that stops part-way now says so.** Because a multi-commit push is not
+  atomic, a rejected middle commit returns `puck_push_partial` naming the part
+  that failed and the revision already on the branch, and advances nothing
+  locally — so the next push refuses on divergence until those commits are
+  pulled, instead of replaying creates for files that now exist remotely.
+
 ### Added
 
 - **Live provider lanes.** `tests/e2e/provider-live-gitea.sh` and
