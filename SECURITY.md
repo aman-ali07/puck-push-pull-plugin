@@ -31,19 +31,26 @@ critical.
 
 > **Do not relax** `current_user_can( 'manage_options' )` on admin REST routes. The webhook route intentionally uses `__return_true` — authentication there is delegated to cryptographic verification, not WordPress capability.
 
+### Tenant and user isolation
+
+- **One site is one trust boundary.** Repositories are stored in that site's `wp_options` and their logs/manifests in that site's prefixed tables. The plugin does not read another site's records.
+- **Multisite:** each site has its own schema row, settings, and repository registry. Network activation provisions every existing site and `wp_initialize_site` provisions new ones; the schema is created with the current site's `$wpdb->prefix`.
+- **Credentials are site credentials, not user credentials.** Every administrator who can open the Puck screen (`manage_options`) can use the credentials configured for that site — that is the intended model for a deployment tool. The plugin does not expose provider tokens to lower-privileged users, does not return them from REST responses, and never renders a stored token back into the form.
+- **A blank token in a connection test reuses the stored credential only for the stored destination.** The provider ID and `enterprise_url` in the request must match the stored record; otherwise the request is rejected instead of sending the token to a different host.
+
 ---
 
 ## 2. Secrets: Storage & Encryption
 
 ### In-storage encryption
 
-Tokens and webhook secrets are **never stored in plaintext**. `Puck_Repository_Registry::save()` encrypts a plaintext `token` via `Puck_Secret_Vault::encrypt()` into `encrypted_token` before `update_option()`; `webhook_secret` is generated once as `bin2hex( random_bytes( 32 ) )` and stored raw.
+Tokens and webhook secrets are **never stored in plaintext**. `Puck_Repository_Registry::save()` encrypts a plaintext `token` via `Puck_Secret_Vault::encrypt()` into `encrypted_token` before `update_option()`. The per-repository webhook secret is generated once as `bin2hex( random_bytes( 32 ) )` and stored through the same vault (`webhook_secret`); records written by older versions in plaintext are encrypted on their next save and remain readable through the vault's legacy path.
 
 ### Cipher details (`Puck_Secret_Vault`)
 
 - **Primary: AES-256-GCM** (AEAD, 96-bit IV / 12 B, 128-bit tag / 16 B).
 - **Fallback: AES-256-CBC + HMAC-SHA256 Encrypt-then-MAC** when GCM is unavailable.
-- **Key derivation:** HMAC-SHA256 of `AUTH_KEY . SECURE_AUTH_KEY . LOGGED_IN_KEY` keyed by `LOGGED_IN_SALT` (or a default salt if undefined).
+- **Key derivation:** HMAC-SHA256 of `AUTH_KEY . SECURE_AUTH_KEY . LOGGED_IN_KEY` keyed by the first non-empty WordPress salt (`LOGGED_IN_SALT`, `AUTH_SALT`, `SECURE_AUTH_SALT`, `NONCE_SALT`). **Fail-closed:** when no key material exists, encryption and decryption return an empty string instead of using a shared fallback salt.
 - **Payload envelope:** `GCM:<base64(iv || tag || ciphertext)>` or `CBC:<base64(iv || mac || ciphertext)>`.
 - `mask($secret)` → `ghp_****ab12` for display/logging.
 
@@ -110,7 +117,7 @@ undone from inside WordPress — the old key is gone with the old salts.
 
 ## 3. Webhook Security
 
-1. **Signature verification:** HMAC-SHA256 over the **raw request body** using the repo's `webhook_secret`; compared with `hash_equals()` (constant-time). GitHub uses `X-Hub-Signature-256`; Bitbucket uses the `secret_key` query param.
+1. **Signature verification:** HMAC-SHA256 over the **raw request body** using the repo's `webhook_secret`; compared with `hash_equals()` (constant-time). GitHub uses `X-Hub-Signature-256`; Bitbucket uses `X-Hub-Signature` and, for installations configured before that header was supported, the legacy `secret_key` query parameter. The secret is never placed in the webhook URL by the admin UI.
 2. **No trust in path params:** the `repo_id` in the URL is only used to look up the record; the payload is parsed by a provider-specific parser (`parse_webhook_payload()`) that normalizes `ref` → `branch` and extracts `after_sha`.
 3. **Branch filtering:** events for non-monitored branches are ignored with a 200 `status: ignored` (no deploy, no secret leakage).
 4. **Audit logging:** every accepted, rejected, and ignored event is logged with redacted secrets.

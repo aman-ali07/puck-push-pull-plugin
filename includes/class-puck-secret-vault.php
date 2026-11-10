@@ -57,14 +57,34 @@ class Puck_Secret_Vault {
 	/**
 	 * Derives a cryptographic key from WordPress core salts.
 	 *
-	 * @return string Binary 256-bit key.
+	 * The old implementation fell back to a constant string when
+	 * `LOGGED_IN_SALT` was missing, which silently produced a key every install
+	 * shared. A missing salt is a configuration fault, not a reason to encrypt
+	 * with a public key, so this returns an empty string and the callers fail
+	 * closed instead.
+	 *
+	 * @return string Binary 256-bit key, or '' when no secret material exists.
 	 */
 	private static function derive_key() {
 		$seed = ( defined( 'AUTH_KEY' ) ? AUTH_KEY : '' ) .
 			( defined( 'SECURE_AUTH_KEY' ) ? SECURE_AUTH_KEY : '' ) .
 			( defined( 'LOGGED_IN_KEY' ) ? LOGGED_IN_KEY : '' );
 
-		$salt = defined( 'LOGGED_IN_SALT' ) ? LOGGED_IN_SALT : 'puck-push-pull-default-salt';
+		if ( '' === $seed ) {
+			return '';
+		}
+
+		$salt = '';
+		foreach ( array( 'LOGGED_IN_SALT', 'AUTH_SALT', 'SECURE_AUTH_SALT', 'NONCE_SALT' ) as $constant ) {
+			if ( defined( $constant ) && '' !== constant( $constant ) ) {
+				$salt = (string) constant( $constant );
+				break;
+			}
+		}
+
+		if ( '' === $salt ) {
+			return '';
+		}
 
 		return hash_hmac( 'sha256', $seed, $salt, true );
 	}
@@ -81,6 +101,9 @@ class Puck_Secret_Vault {
 		}
 
 		$key = self::derive_key();
+		if ( '' === $key ) {
+			return '';
+		}
 
 		if ( function_exists( 'openssl_encrypt' ) && in_array( strtolower( self::CIPHER_GCM ), openssl_get_cipher_methods(), true ) ) {
 			try {
@@ -126,6 +149,9 @@ class Puck_Secret_Vault {
 		}
 
 		$key = self::derive_key();
+		if ( '' === $key ) {
+			return '';
+		}
 
 		// Check GCM format.
 		if ( 0 === strpos( $payload, 'GCM:' ) ) {

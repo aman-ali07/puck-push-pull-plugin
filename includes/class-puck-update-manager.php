@@ -66,6 +66,11 @@ class Puck_Update_Manager {
 		// HTTP download authentication hook.
 		add_filter( 'http_request_args', array( $this, 'authenticate_download_request' ), 10, 2 );
 
+		// AWS CodeCommit has no archive endpoint. The package reference is an
+		// internal `puck-aws://` locator; build the ZIP before WordPress tries to
+		// download it as a URL.
+		add_filter( 'upgrader_pre_download', array( $this, 'provide_local_package' ), 5, 3 );
+
 		// Native plugins_api hook for "View version details" modal in plugins.php.
 		add_filter( 'plugins_api', array( $this, 'filter_plugins_api' ), 20, 3 );
 
@@ -443,6 +448,50 @@ class Puck_Update_Manager {
 		}
 
 		return '';
+	}
+
+	/**
+	 * Supplies a locally built package for providers without an archive URL.
+	 *
+	 * WordPress applies `upgrader_pre_download` before it requests the package
+	 * URL. Returning a filesystem path here makes the normal upgrader install a
+	 * package that was assembled from the provider's API, which is how AWS
+	 * CodeCommit deploys without pretending an archive endpoint exists.
+	 *
+	 * @param string|false|WP_Error $reply   Existing reply from an earlier filter.
+	 * @param string                $package Package URL.
+	 * @param object                $upgrader Upgrader instance (unused).
+	 * @return string|false|WP_Error Local path, unchanged reply, or error.
+	 */
+	public function provide_local_package( $reply, $package, $upgrader = null ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter -- signature mandated by the upgrader_pre_download filter.
+		if ( false !== $reply ) {
+			return $reply;
+		}
+
+		$parts = wp_parse_url( (string) $package );
+		if ( ! is_array( $parts ) || empty( $parts['scheme'] ) || 'puck-aws' !== strtolower( (string) $parts['scheme'] ) ) {
+			return $reply;
+		}
+
+		$query = array();
+		if ( ! empty( $parts['query'] ) ) {
+			parse_str( (string) $parts['query'], $query );
+		}
+
+		$repo_id = isset( $query['id'] ) ? sanitize_key( $query['id'] ) : '';
+		$ref     = isset( $query['ref'] ) ? sanitize_text_field( (string) $query['ref'] ) : 'main';
+		$repo    = $this->registry->get( $repo_id );
+
+		if ( ! $repo || 'aws' !== $repo['provider'] ) {
+			return new WP_Error( 'puck_aws_package_repo', 'The CodeCommit package locator does not name a tracked AWS repository.' );
+		}
+
+		$provider = puck_push_pull()->get_provider( 'aws' );
+		if ( ! $provider instanceof Puck_Provider_AWS ) {
+			return new WP_Error( 'puck_aws_package_provider', 'The AWS CodeCommit provider is not available.' );
+		}
+
+		return $provider->build_local_archive( $repo, $ref );
 	}
 
 	/**

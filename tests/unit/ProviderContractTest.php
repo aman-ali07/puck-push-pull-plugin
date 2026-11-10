@@ -52,7 +52,6 @@ final class ProviderContractTest extends TestCase {
 			'codeberg'    => array( \Puck_Provider_Codeberg::class, 'codeberg', 'Codeberg' ),
 			'azure'       => array( \Puck_Provider_Azure::class, 'azure', 'Azure DevOps Repos' ),
 			'aws'         => array( \Puck_Provider_AWS::class, 'aws', 'AWS CodeCommit' ),
-			'generic-cli' => array( \Puck_Provider_Generic_CLI::class, 'generic-cli', 'Generic Git CLI (SSH / HTTPS)' ),
 		);
 	}
 
@@ -85,7 +84,7 @@ final class ProviderContractTest extends TestCase {
 			$ids[] = ( new $class() )->get_id();
 		}
 
-		$this->assertCount( 8, $ids, 'All eight shipped drivers must be registered.' );
+		$this->assertCount( 7, $ids, 'All seven registered drivers must have a unique ID.' );
 		$this->assertSame( $ids, array_unique( $ids ), 'Provider IDs must be unique.' );
 	}
 
@@ -199,13 +198,6 @@ final class ProviderContractTest extends TestCase {
 				'abc123',
 				'AWS CodeCommit',
 			),
-			'generic-cli' => array(
-				\Puck_Provider_Generic_CLI::class,
-				array(),
-				'',
-				'',
-				'',
-			),
 		);
 	}
 
@@ -273,11 +265,6 @@ final class ProviderContractTest extends TestCase {
 			// verified must fail closed; the header alone is never proof of origin.
 			'aws rejects a missing header'         => array( \Puck_Provider_AWS::class, array(), array(), false ),
 			'aws rejects a bare header'            => array( \Puck_Provider_AWS::class, array( 'x-amz-sns-message-type' => 'Notification' ), array(), false ),
-
-			// The CLI driver has no webhook scheme at all, so it must fail closed
-			// rather than authorise an unverifiable request.
-			'generic-cli rejects a query secret'   => array( \Puck_Provider_Generic_CLI::class, array(), array( 'secret_key' => self::SECRET ), false ),
-			'generic-cli rejects a valid github digest' => array( \Puck_Provider_Generic_CLI::class, array( 'x-hub-signature-256' => 'sha256=' . $hmac ), array(), false ),
 		);
 	}
 
@@ -449,5 +436,69 @@ final class ProviderContractTest extends TestCase {
 			$driver->verify_webhook_signature( $this->sns_request( $sns['payload'] ), 'arn:aws:sns:us-east-1:999999999999:other' ),
 			'A configured secret must pin the expected SNS topic.'
 		);
+	}
+
+	/**
+	 * SNS wraps the CodeCommit event in a JSON `Message` string. Parsing the
+	 * outer envelope directly would see no branch and silently ignore every
+	 * CodeCommit delivery.
+	 */
+	public function test_aws_parse_webhook_payload_unwraps_the_sns_message(): void {
+		$event = array(
+			'Records' => array(
+				array(
+					'codecommit' => array(
+						'references' => array(
+							array(
+								'ref'    => 'refs/heads/main',
+								'commit' => 'abc123',
+							),
+						),
+					),
+				),
+			),
+		);
+
+		$parsed = ( new \Puck_Provider_AWS() )->parse_webhook_payload(
+			array(
+				'Type'     => 'Notification',
+				'TopicArn' => 'arn:aws:sns:us-east-1:123456789012:puck',
+				'Message'  => (string) json_encode( $event ),
+			)
+		);
+
+		$this->assertSame( 'main', $parsed['branch'] );
+		$this->assertSame( 'abc123', $parsed['after_sha'] );
+	}
+
+	/**
+	 * CodeCommit has no archive endpoint, so the package reference must be an
+	 * internal locator the update manager can recognise and build, never a URL
+	 * WordPress would request directly.
+	 */	public function test_aws_archive_package_is_an_internal_locator(): void {
+		$package = ( new \Puck_Provider_AWS() )->get_archive_package(
+			array(
+				'id'        => 'plugin-demo',
+				'repo_name' => 'demo-repo',
+			),
+			'release/1.1.0'
+		);
+
+		$this->assertIsArray( $package );
+		$this->assertStringStartsWith( 'puck-aws://package?', $package['url'] );
+		$this->assertStringContainsString( 'id=plugin-demo', $package['url'] );
+		$this->assertStringContainsString( 'ref=release%2F1.1.0', $package['url'] );
+		$this->assertArrayNotHasKey( 'Authorization', $package['headers'] );
+	}
+
+	/**
+	 * Without a repository ID the locator cannot be resolved, so the provider
+	 * must fail instead of returning an unusable reference.
+	 */
+	public function test_aws_archive_package_requires_a_repository_id(): void {
+		$package = ( new \Puck_Provider_AWS() )->get_archive_package( array( 'repo_name' => 'demo-repo' ) );
+
+		$this->assertInstanceOf( \WP_Error::class, $package );
+		$this->assertSame( 'puck_aws_archive_id', $package->get_error_code() );
 	}
 }

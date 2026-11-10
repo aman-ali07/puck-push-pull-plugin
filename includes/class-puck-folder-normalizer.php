@@ -73,6 +73,11 @@ class Puck_Folder_Normalizer {
 			return $source; // Not an entity managed by Puck Push & Pull.
 		}
 
+		$target_slug = basename( sanitize_file_name( (string) $target_slug ) );
+		if ( '' === $target_slug || '.' === $target_slug || '..' === $target_slug ) {
+			return $source;
+		}
+
 		$source_dir_name  = basename( untrailingslashit( $source ) );
 		$corrected_source = trailingslashit( $remote_source ) . $target_slug . '/';
 
@@ -134,9 +139,15 @@ class Puck_Folder_Normalizer {
 			}
 		}
 
-		// Check custom Puck context if passed directly.
+		// Check custom Puck context if passed directly. The context crosses a
+		// filter boundary, so treat it as untrusted input: a slug containing a
+		// path separator must never be able to move the extracted tree outside
+		// the upgrader's working directory.
 		if ( ! empty( $hook_extra['puck_slug'] ) ) {
-			return $hook_extra['puck_slug'];
+			$slug = basename( sanitize_file_name( (string) $hook_extra['puck_slug'] ) );
+			if ( '' !== $slug && '.' !== $slug && '..' !== $slug ) {
+				return $slug;
+			}
 		}
 
 		return null;

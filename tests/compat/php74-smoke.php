@@ -64,7 +64,7 @@ foreach ( array( 'Puck_Plugin', 'Puck_Admin', 'Puck_Secret_Vault', 'Puck_Archive
 }
 
 /*
- * 2. All eight drivers must instantiate and identify themselves. This is the
+ * 2. All seven drivers must instantiate and identify themselves. This is the
  *    widest surface that can be touched without a configured repository, and
  *    it is what a 7.4 parse or inheritance break would break first.
  */
@@ -76,7 +76,6 @@ $puck_php_drivers = array(
 	'Puck_Provider_Codeberg'    => 'codeberg',
 	'Puck_Provider_Azure'       => 'azure',
 	'Puck_Provider_AWS'         => 'aws',
-	'Puck_Provider_Generic_CLI' => 'generic-cli',
 );
 
 foreach ( $puck_php_drivers as $puck_php_driver => $puck_php_id ) {

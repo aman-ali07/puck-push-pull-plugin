@@ -98,24 +98,67 @@ abstract class Puck_Abstract_Provider implements Puck_Git_Provider_Interface {
 	 * `filter_http_args()` runs on *every* HTTP request, not only package
 	 * downloads, so it must attach a repository's credentials only to that
 	 * repository's own URLs. Matching is segment-aware: a repository named
-	 * `demo` must not match the path of `demo-extra`.
+	 * `demo` must not match the path of `demo-extra`, and a query string that
+	 * happens to contain `/owner/repo` must not match at all.
 	 *
 	 * @param string $url  Full request URL.
 	 * @param string $path Path needle, e.g. '/repos/acme/demo-repo'.
 	 * @return bool
 	 */
 	protected function url_targets_path( $url, $path ) {
-		$pos = stripos( $url, $path );
-
-		if ( false === $pos ) {
+		$request_path = wp_parse_url( $url, PHP_URL_PATH );
+		if ( ! is_string( $request_path ) || '' === $request_path ) {
 			return false;
 		}
 
-		// isset() is false past the end of the string, so a URL that ends exactly
-		// at the repository path still matches.
-		$next = $pos + strlen( $path );
+		$request_segments = array_values(
+			array_filter(
+				explode( '/', trim( $request_path, '/' ) ),
+				static function ( $segment ) {
+					return '' !== $segment;
+				}
+			)
+		);
+		$needle_segments  = array_values(
+			array_filter(
+				explode( '/', trim( (string) $path, '/' ) ),
+				static function ( $segment ) {
+					return '' !== $segment;
+				}
+			)
+		);
 
-		return ! isset( $url[ $next ] ) || '/' === $url[ $next ] || '?' === $url[ $next ];
+		if ( empty( $needle_segments ) || count( $needle_segments ) > count( $request_segments ) ) {
+			return false;
+		}
+
+		// Compare whole segments so a path such as `/v1/repos/acme/demo-repo`
+		// matches, while `/v1/repos/acme/demo-repo-extra` and a query string
+		// that merely contains the text do not.
+		$last = count( $request_segments ) - count( $needle_segments );
+		for ( $i = 0; $i <= $last; $i++ ) {
+			if ( array_slice( $request_segments, $i, count( $needle_segments ) ) === $needle_segments ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Whether a URL's host is exactly the expected host.
+	 *
+	 * A substring check is not a host check: `bitbucket.org.evil.example` and
+	 * `evil.example/?next=bitbucket.org` both contain the expected text. Every
+	 * credential-bearing filter must compare the parsed host instead.
+	 *
+	 * @param string $url  Full request URL.
+	 * @param string $host Expected host name.
+	 * @return bool
+	 */
+	protected function url_targets_host( $url, $host ) {
+		$request_host = wp_parse_url( $url, PHP_URL_HOST );
+		return is_string( $request_host ) && strtolower( $request_host ) === strtolower( (string) $host );
 	}
 
 	/**

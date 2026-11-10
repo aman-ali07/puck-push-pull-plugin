@@ -312,20 +312,28 @@ class Puck_Provider_Gitea extends Puck_Abstract_Provider {
 			$existing_sha = ( ! is_wp_error( $existing ) && isset( $existing['sha'] ) ) ? $existing['sha'] : '';
 
 			if ( 'delete' === $action ) {
-				if ( ! empty( $existing_sha ) ) {
-					$del_res = $this->http_request(
-						$url,
-						array(
-							'branch'  => $branch,
-							'message' => $message,
-							'sha'     => $existing_sha,
-						),
-						$headers,
-						'DELETE'
+				if ( empty( $existing_sha ) ) {
+					// Without the blob SHA the contents API cannot delete the
+					// file. Skipping it silently reported a successful push
+					// while the remote copy remained.
+					return new WP_Error(
+						'puck_gitea_delete_sha_missing',
+						sprintf( 'Could not read the current SHA for "%s", so the delete could not be applied.', $path )
 					);
-					if ( is_wp_error( $del_res ) ) {
-						return $del_res;
-					}
+				}
+
+				$del_res = $this->http_request(
+					$url,
+					array(
+						'branch'  => $branch,
+						'message' => $message,
+						'sha'     => $existing_sha,
+					),
+					$headers,
+					'DELETE'
+				);
+				if ( is_wp_error( $del_res ) ) {
+					return $del_res;
 				}
 				continue;
 			}
@@ -353,9 +361,20 @@ class Puck_Provider_Gitea extends Puck_Abstract_Provider {
 			}
 		}
 
+		if ( '' === $latest_sha ) {
+			$branch_commit = $this->get_branch_commit( $config, $branch );
+			if ( is_wp_error( $branch_commit ) || empty( $branch_commit['sha'] ) ) {
+				return new WP_Error(
+					'puck_gitea_push_unverified',
+					'The push response contained no commit SHA and the branch head could not be read back, so the push could not be verified.'
+				);
+			}
+			$latest_sha = $branch_commit['sha'];
+		}
+
 		return array(
 			'success'        => true,
-			'new_commit_sha' => ! empty( $latest_sha ) ? $latest_sha : 'gitea-push-ok',
+			'new_commit_sha' => $latest_sha,
 		);
 	}
 }

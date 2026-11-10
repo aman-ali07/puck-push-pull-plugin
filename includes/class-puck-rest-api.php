@@ -274,11 +274,42 @@ class Puck_Rest_API {
 			'metadata'  => isset( $params['metadata'] ) ? (array) $params['metadata'] : array(),
 		);
 
-		// If editing existing repo and token left blank, fetch decrypted existing token.
+		// A blank token means "test the credential already stored for this
+		// repository". In that case the destination must be the stored one:
+		// otherwise any administrator could point an existing token at a server
+		// they control by sending a different provider or `enterprise_url`.
 		if ( empty( $config['token'] ) && ! empty( $params['id'] ) ) {
-			$existing = $this->registry->get( $params['id'] );
+			$existing = $this->registry->get( sanitize_key( $params['id'] ) );
 			if ( $existing ) {
+				$stored_provider = isset( $existing['provider'] ) ? sanitize_key( $existing['provider'] ) : 'github';
+				if ( $stored_provider !== $provider_id ) {
+					return new WP_REST_Response(
+						array(
+							'success' => false,
+							'message' => 'The selected provider does not match the stored repository. Re-enter the token to test a different provider.',
+						),
+						400
+					);
+				}
+
+				$incoming_url = isset( $config['metadata']['enterprise_url'] ) ? esc_url_raw( (string) $config['metadata']['enterprise_url'] ) : '';
+				$stored_url   = isset( $existing['metadata']['enterprise_url'] ) ? esc_url_raw( (string) $existing['metadata']['enterprise_url'] ) : '';
+				if ( untrailingslashit( $incoming_url ) !== untrailingslashit( $stored_url ) ) {
+					return new WP_REST_Response(
+						array(
+							'success' => false,
+							'message' => 'Re-enter the token to test a different API URL.',
+						),
+						400
+					);
+				}
+
 				$config['token'] = $this->registry->get_decrypted_token( $existing );
+
+				// Keep every destination-bearing setting exactly as stored.
+				// Owner/repo may be overridden because they cannot redirect the
+				// credential to another origin, but metadata can.
+				$config['metadata'] = isset( $existing['metadata'] ) && is_array( $existing['metadata'] ) ? $existing['metadata'] : array();
 			}
 		}
 

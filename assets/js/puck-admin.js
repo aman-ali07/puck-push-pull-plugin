@@ -260,6 +260,7 @@
 			$('#puck_meta_enterprise_url').val(data.enterpriseUrl || '');
 			$('#puck_meta_project').val(data.project || '');
 			$('#puck_meta_region').val(data.region || '');
+			$('#puck_meta_sns_topic_arn').val(data.snsTopicArn || '');
 			$('#puck-test-result').hide().empty();
 			$('#puck-modal-title').text(puckData.strings.editRepository || 'Configure Repository');
 			this.updateProviderFields();
@@ -283,6 +284,7 @@
 			$('#puck_meta_enterprise_group').toggle(selfHosted);
 			$('#puck_meta_project_group').toggle(provider === 'azure');
 			$('#puck_meta_region_group').toggle(provider === 'aws');
+			$('#puck_meta_sns_group').toggle(provider === 'aws');
 			$('#puck_meta_row').toggle(selfHosted || provider === 'azure' || provider === 'aws');
 			$('#puck_provider_hint').text(hints[provider] || '');
 		},
@@ -306,7 +308,8 @@
 				meta.project = $.trim($('#puck_meta_project').val());
 			}
 			if (provider === 'aws') {
-				meta.region = $.trim($('#puck_meta_region').val());
+				meta.region          = $.trim($('#puck_meta_region').val());
+				meta.sns_topic_arn   = $.trim($('#puck_meta_sns_topic_arn').val());
 			}
 
 			return meta;

@@ -8,13 +8,13 @@ Records of significant, non-obvious architectural or design choices made during 
 
 **Status:** Accepted
 **Context:** The plugin must support multiple Git hosts (GitHub, GitLab, Bitbucket, Gitea, Codeberg, Azure DevOps, AWS CodeCommit, generic CLI). Sync orchestration (push payload assembly, divergence checks, deployment) must not know provider-specific HTTP formats, headers, or endpoint paths.
-**Decision:** Introduce `Puck_Git_Provider_Interface` (11 methods) implemented by `Puck_Abstract_Provider` plus 8 concrete drivers. All managers depend only on the interface; `Puck_Plugin::register_providers()` wires drivers by ID.
+**Decision:** Introduce `Puck_Git_Provider_Interface` (11 methods) implemented by `Puck_Abstract_Provider` plus concrete drivers (8 at the time of this decision; 7 as of 1.1.0, when the Generic CLI driver was removed). All managers depend only on the interface; `Puck_Plugin::register_providers()` wires drivers by ID.
 **Rationale:** Keeps orchestration logic provider-neutral and testable; a new driver needs only to implement the contract.
 **Consequences:**
 - Provider detail is isolated to the driver package — `Puck_Push_Manager` and `Puck_Silent_Upgrader` never branch on provider.
 - Shared concerns (HTTP, SSL verification, rate-limit tracking, error normalization) live in the abstract base.
 - Rate limits are stored in `puck_rate_warning_<provider>` transients (remaining < 10 triggers a warning) — per-provider and ephemeral.
-- The generic-CLI driver diverges by calling the `git` binary via `proc_open` instead of an HTTP API; the interface absorbs this difference.
+- The generic-CLI driver diverged by calling the `git` binary via `proc_open` instead of an HTTP API; the interface absorbed this difference. **Amendment (1.1.0):** that driver was removed — it had no settings surface and could not be configured from the admin UI.
 **Observed in:** `providers/interface-puck-provider.php`, `providers/class-puck-abstract-provider.php`, `puck-push-pull.php`.
 
 ## ADR-02 — AES-256-GCM envelope for secrets at rest
@@ -75,7 +75,7 @@ Records of significant, non-obvious architectural or design choices made during 
 **Rationale:** Cryptographic verification is the correct primitive here; WordPress capabilities are the wrong primitive for unauthenticated external events.
 **Consequences:**
 - A valid signature grants the full deploy action — signature integrity is the entire security surface (documented in SECURITY.md).
-- Bitbucket uses `secret_key` in the query string; all other providers use a header (`X-Hub-Signature-256`).
+- Bitbucket verifies the `X-Hub-Signature` header (HMAC-SHA256 over the raw body); the legacy `secret_key` query parameter is still accepted for older installations, but the admin UI no longer places the secret in the URL. All other providers use a header (`X-Hub-Signature-256`).
 - Events for non-monitored branches return 200 `status: ignored` — no deploy, no secret leakage.
 - **Gap:** no event-id persistence → no replay protection; no concurrency lock → no duplicate-event serialization (KNOWN_ISSUES).
 **Observed in:** `includes/class-puck-webhook-controller.php`, provider `verify_webhook_signature()` implementations.

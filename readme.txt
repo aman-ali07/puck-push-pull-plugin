@@ -105,7 +105,10 @@ A documented subset, not the full Gitignore specification:
 * Webhook receivers with per-provider signature verification and delivery deduplication.
 * Webhook deployments run on a background queue and answer `202`, so a slow upgrade cannot trigger a provider retry of work that is still succeeding.
 * Packages are validated while still staged, so a badly structured archive is refused before it replaces the live plugin or theme.
-* AES-256-GCM encryption for stored tokens, keyed from WordPress salts.
+* AES-256-GCM encryption for stored tokens **and webhook secrets**, keyed from WordPress salts.
+* Provider tokens are bound to their provider host and path; a connection test with a blank token cannot redirect a stored credential to another server.
+* AWS CodeCommit deploys work end to end: packages are assembled from the CodeCommit API and SNS deliveries are signature-verified and pinned to the configured topic ARN.
+* Network activation provisions every site on a multisite install.
 * WP-CLI suite with meaningful exit codes, and a REST API guarded by `manage_options`.
 * Scheduled update checks and audit-log pruning.
 * Backup archives moved behind an unguessable directory name with Apache, IIS, and PHP guards.

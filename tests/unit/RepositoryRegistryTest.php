@@ -121,8 +121,11 @@ final class RepositoryRegistryTest extends TestCase {
 		$this->assertArrayNotHasKey( 'token', $row );
 		$this->assertStringStartsWith( 'GCM:', $row['encrypted_token'] );
 		$this->assertSame( 'ghp_plain_token_123', \Puck_Secret_Vault::decrypt( $row['encrypted_token'] ) );
-		$this->assertSame( 64, strlen( $row['webhook_secret'] ) );
-		$this->assertMatchesRegularExpression( '/^[a-f0-9]{64}$/', $row['webhook_secret'] );
+
+		// The webhook secret is a bearer credential for an unauthenticated
+		// route, so it must never be stored in plaintext.
+		$this->assertStringStartsWith( 'GCM:', $row['webhook_secret'] );
+		$this->assertMatchesRegularExpression( '/^[a-f0-9]{64}$/', \Puck_Secret_Vault::decrypt( $row['webhook_secret'] ) );
 	}
 
 	/**
@@ -299,7 +302,7 @@ final class RepositoryRegistryTest extends TestCase {
 		$row = $captured['theme-demo-theme'];
 		$this->assertSame( $stored_token, $row['encrypted_token'], 'A partial edit must not erase the stored token.' );
 		$this->assertSame( 'ghp_existing_token', \Puck_Secret_Vault::decrypt( $row['encrypted_token'] ) );
-		$this->assertSame( str_repeat( 'a', 64 ), $row['webhook_secret'], 'A partial edit must not rotate the webhook secret.' );
+		$this->assertSame( str_repeat( 'a', 64 ), \Puck_Secret_Vault::decrypt( $row['webhook_secret'] ), 'A partial edit must not rotate the webhook secret.' );
 		$this->assertSame( 'develop', $row['branch'] );
 		$this->assertSame( 'https://github.com/owner/repo', $row['repo_url'] );
 		$this->assertSame( 'https://ghe.example.com', $row['metadata']['enterprise_url'] );
@@ -347,7 +350,7 @@ final class RepositoryRegistryTest extends TestCase {
 
 		$row = $captured['theme-demo-theme'];
 		$this->assertSame( 'ghp_new_token', \Puck_Secret_Vault::decrypt( $row['encrypted_token'] ) );
-		$this->assertSame( str_repeat( 'b', 64 ), $row['webhook_secret'] );
+		$this->assertSame( str_repeat( 'b', 64 ), \Puck_Secret_Vault::decrypt( $row['webhook_secret'] ) );
 	}
 
 	/**
@@ -492,5 +495,142 @@ final class RepositoryRegistryTest extends TestCase {
 		);
 
 		$this->assertNotContains( "DELETE FROM wp_puck_manifests WHERE repo_id = 'theme-demo-theme'", $this->wpdb->queries );
+	}
+
+	/**
+	 * Provider metadata decides where a stored token is sent. Only the keys the
+	 * drivers consume may survive, and each must pass validation.
+	 */
+	public function test_provider_metadata_is_allowlisted_and_validated(): void {
+		Functions\when( 'get_option' )->justReturn( array() );
+
+		$captured = null;
+		Functions\expect( 'update_option' )->once()->andReturnUsing(
+			static function ( $key, $value ) use ( &$captured ) {
+				$captured = $value;
+				return true;
+			}
+		);
+
+		$result = ( new \Puck_Repository_Registry() )->save(
+			array(
+				'id'        => 'plugin-demo',
+				'type'      => 'plugin',
+				'slug'      => 'demo',
+				'provider'  => 'aws',
+				'owner'     => 'AKIAEXAMPLE',
+				'repo_name' => 'demo-repo',
+				'metadata'  => array(
+					'enterprise_url'   => 'https://code.example.com/',
+					'project'          => 'demo-project',
+					'project_id'       => 'acme/demo-repo',
+					'region'           => 'eu-west-1',
+					'sns_topic_arn'    => 'arn:aws:sns:eu-west-1:123456789012:puck',
+					'callback_url'     => 'https://attacker.example/collect',
+					'region_override'  => 'evil',
+				),
+			)
+		);
+
+		$this->assertTrue( $result );
+
+		$metadata = $captured['plugin-demo']['metadata'];
+		$this->assertSame( 'https://code.example.com', $metadata['enterprise_url'] );
+		$this->assertSame( 'demo-project', $metadata['project'] );
+		$this->assertSame( 'acme/demo-repo', $metadata['project_id'] );
+		$this->assertSame( 'eu-west-1', $metadata['region'] );
+		$this->assertSame( 'arn:aws:sns:eu-west-1:123456789012:puck', $metadata['sns_topic_arn'] );
+		$this->assertArrayNotHasKey( 'callback_url', $metadata, 'Unknown metadata must not be persisted.' );
+		$this->assertArrayNotHasKey( 'region_override', $metadata, 'Unknown metadata must not be persisted.' );
+	}
+
+	/**
+	 * Invalid destinations are dropped rather than stored and used later.
+	 */
+	public function test_invalid_metadata_destinations_are_dropped(): void {
+		Functions\when( 'get_option' )->justReturn( array() );
+
+		$captured = null;
+		Functions\expect( 'update_option' )->once()->andReturnUsing(
+			static function ( $key, $value ) use ( &$captured ) {
+				$captured = $value;
+				return true;
+			}
+		);
+
+		( new \Puck_Repository_Registry() )->save(
+			array(
+				'id'        => 'plugin-demo',
+				'type'      => 'plugin',
+				'slug'      => 'demo',
+				'provider'  => 'github',
+				'owner'     => 'owner',
+				'repo_name' => 'repo',
+				'metadata'  => array(
+					'enterprise_url' => 'javascript:alert(1)',
+					'region'         => 'not a region',
+					'sns_topic_arn'  => 'arn:aws:sns:eu-west-1:123:topic',
+				),
+			)
+		);
+
+		$metadata = $captured['plugin-demo']['metadata'];
+		$this->assertArrayNotHasKey( 'enterprise_url', $metadata );
+		$this->assertArrayNotHasKey( 'region', $metadata );
+		$this->assertArrayNotHasKey( 'sns_topic_arn', $metadata, 'A malformed topic ARN must not be stored.' );
+	}
+
+	/**
+	 * `update_option()` returns false for a byte-identical value. That is the
+	 * normal result of saving an unchanged form, not a storage failure.
+	 */
+	public function test_unchanged_save_reports_success(): void {
+		$stored = array();
+
+		Functions\when( 'get_option' )->alias(
+			static function () use ( &$stored ) {
+				return $stored;
+			}
+		);
+		Functions\expect( 'update_option' )->once()->andReturnUsing(
+			static function ( $key, $value ) use ( &$stored ) {
+				$stored = $value;
+				return false;
+			}
+		);
+
+		$result = ( new \Puck_Repository_Registry() )->save(
+			array(
+				'id'        => 'theme-demo-theme',
+				'type'      => 'theme',
+				'slug'      => 'demo-theme',
+				'provider'  => 'github',
+				'owner'     => 'owner',
+				'repo_name' => 'repo',
+			)
+		);
+
+		$this->assertTrue( $result, 'A no-op save must not be reported as a database failure.' );
+	}
+
+	/**
+	 * Webhook secrets are encrypted at rest but must still be readable by the
+	 * controller, which compares them to the provider signature.
+	 */
+	public function test_webhook_secret_can_be_read_back_for_verification(): void {
+		$secret = str_repeat( 'c', 64 );
+
+		Functions\when( 'get_option' )->justReturn(
+			array(
+				'theme-demo-theme' => array(
+					'id'             => 'theme-demo-theme',
+					'type'           => 'theme',
+					'slug'           => 'demo-theme',
+					'webhook_secret' => \Puck_Secret_Vault::encrypt( $secret ),
+				),
+			)
+		);
+
+		$this->assertSame( $secret, ( new \Puck_Repository_Registry() )->get_decrypted_webhook_secret( 'theme-demo-theme' ) );
 	}
 }

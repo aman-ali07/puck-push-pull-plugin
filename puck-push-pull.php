@@ -71,7 +71,6 @@ require_once PUCK_PLUGIN_DIR . 'providers/class-puck-provider-gitea.php';
 require_once PUCK_PLUGIN_DIR . 'providers/class-puck-provider-codeberg.php';
 require_once PUCK_PLUGIN_DIR . 'providers/class-puck-provider-azure.php';
 require_once PUCK_PLUGIN_DIR . 'providers/class-puck-provider-aws.php';
-require_once PUCK_PLUGIN_DIR . 'providers/class-puck-provider-generic-cli.php';
 
 // WP-CLI Support.
 if ( defined( 'WP_CLI' ) && WP_CLI ) {
@@ -84,6 +83,11 @@ register_deactivation_hook( __FILE__, array( 'Puck_Deactivator', 'deactivate' ) 
 
 // Apply schema changes to existing installations without re-activation.
 add_action( 'plugins_loaded', array( 'Puck_Activator', 'maybe_upgrade' ) );
+
+// Provision a site created after network activation. The activation hook runs
+// once for the network; without this, a newly created site would have no tables
+// until its first request, and no settings at all until `maybe_upgrade()` ran.
+add_action( 'wp_initialize_site', array( 'Puck_Activator', 'initialize_site' ) );
 
 /**
  * Boots the master plugin container on plugins_loaded.

@@ -191,7 +191,8 @@ class Puck_Provider_AWS extends Puck_Abstract_Provider {
 	 * @return array|WP_Error Array with 'sha', 'message', 'author', 'timestamp' or WP_Error.
 	 */
 	public function get_latest_release( array $config ) {
-		return $this->get_branch_commit( $config, 'main' );
+		$branch = ! empty( $config['branch'] ) ? (string) $config['branch'] : 'main';
+		return $this->get_branch_commit( $config, $branch );
 	}
 
 	/**
@@ -224,19 +225,267 @@ class Puck_Provider_AWS extends Puck_Abstract_Provider {
 	}
 
 	/**
-	 * Returns archive download URL (requires git credentials or a pre-signed URL).
+	 * Returns a package reference the update manager turns into a local ZIP.
+	 *
+	 * CodeCommit has no archive endpoint: the JSON API exposes `GetFolder` and
+	 * `GetFile`, so the package is assembled locally and handed to WordPress
+	 * through `upgrader_pre_download`. `puck-aws://` is an internal scheme, not
+	 * a URL WordPress will ever request.
 	 *
 	 * @param array  $config Repository config.
 	 * @param string $ref Branch name or release tag.
 	 * @return array|WP_Error Array with 'url' and 'headers'.
 	 */
 	public function get_archive_package( array $config, string $ref = 'main' ) {
-		// CodeCommit zipball is obtained via pre-signed URL or git credentials.
-		$url = 'https://' . $this->get_host( $config ) . '/' . $config['repo_name'] . '/archive.zip';
+		if ( empty( $config['id'] ) ) {
+			return new WP_Error( 'puck_aws_archive_id', 'The repository ID is required to assemble a CodeCommit package.' );
+		}
+
 		return array(
-			'url'     => $url,
+			'url'     => 'puck-aws://package?' . http_build_query(
+				array(
+					'id'  => $config['id'],
+					'ref' => $ref,
+				),
+				'',
+				'&',
+				PHP_QUERY_RFC3986
+			),
 			'headers' => array(),
 		);
+	}
+
+	/**
+	 * Downloads a repository revision and writes it to a temporary ZIP.
+	 *
+	 * @param array  $config Repository config.
+	 * @param string $ref    Branch, tag, or commit SHA.
+	 * @return string|WP_Error Temporary ZIP path.
+	 */
+	public function build_local_archive( array $config, string $ref ) {
+		if ( ! class_exists( 'ZipArchive' ) ) {
+			return new WP_Error( 'puck_aws_zip_missing', 'The PHP zip extension is required to install a CodeCommit package.' );
+		}
+
+		if ( empty( $config['repo_name'] ) ) {
+			return new WP_Error( 'puck_aws_archive_config', 'The CodeCommit repository name is missing.' );
+		}
+
+		$paths = $this->list_archive_files( $config, '', $ref, 0 );
+		if ( is_wp_error( $paths ) ) {
+			return $paths;
+		}
+
+		if ( count( $paths ) > 5000 ) {
+			return new WP_Error( 'puck_aws_archive_files', 'The CodeCommit repository exceeds the 5000-file package limit.' );
+		}
+
+		if ( empty( $paths ) ) {
+			return new WP_Error( 'puck_aws_archive_empty', 'The CodeCommit revision contains no files to package.' );
+		}
+
+		$tmp = wp_tempnam( 'puck-aws-' );
+		if ( ! $tmp ) {
+			return new WP_Error( 'puck_aws_tempfile', 'Could not create a temporary file for the CodeCommit package.' );
+		}
+
+		$zip    = new ZipArchive();
+		$opened = $zip->open( $tmp, ZipArchive::CREATE | ZipArchive::OVERWRITE );
+		if ( true !== $opened ) {
+			@unlink( $tmp ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink -- cleaning up the temporary file this method just created.
+			return new WP_Error( 'puck_aws_zip_open', 'Could not open the temporary ZIP archive.' );
+		}
+
+		$total_bytes = 0;
+		$added_dirs  = array();
+
+		foreach ( $paths as $path ) {
+			$content = $this->fetch_archive_file( $config, $path, $ref );
+			if ( is_wp_error( $content ) ) {
+				$zip->close();
+				@unlink( $tmp ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink -- cleaning up the temporary file this method just created.
+				return $content;
+			}
+
+			$total_bytes += strlen( $content );
+			if ( $total_bytes > 100 * 1024 * 1024 ) {
+				$zip->close();
+				@unlink( $tmp ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink -- cleaning up the temporary file this method just created.
+				return new WP_Error( 'puck_aws_archive_large', 'The CodeCommit repository exceeds the 100 MB package limit.' );
+			}
+
+			// WordPress's unzip path expects directory records to exist. Adding
+			// them explicitly matches the release package builder and avoids an
+			// archive that extracts every file but reports a missing folder.
+			$segments = explode( '/', $path );
+			array_pop( $segments );
+			$directory = '';
+			foreach ( $segments as $segment ) {
+				$directory = '' === $directory ? $segment : $directory . '/' . $segment;
+				if ( ! isset( $added_dirs[ $directory ] ) ) {
+					$zip->addEmptyDir( $directory );
+					$added_dirs[ $directory ] = true;
+				}
+			}
+
+			$zip->addFromString( $path, $content );
+		}
+
+		$zip->close();
+
+		return $tmp;
+	}
+
+	/**
+	 * Recursively lists every file path in a CodeCommit folder.
+	 *
+	 * @param array  $config Repository config.
+	 * @param string $folder Folder path relative to the repository root.
+	 * @param string $ref    Branch, tag, or commit SHA.
+	 * @param int    $depth  Recursion depth.
+	 * @return array|WP_Error Relative file paths.
+	 */
+	private function list_archive_files( array $config, string $folder, string $ref, int $depth ) {
+		if ( $depth > 25 ) {
+			return new WP_Error( 'puck_aws_folder_depth', 'The CodeCommit repository is nested too deeply to package.' );
+		}
+
+		$paths   = array();
+		$next    = '';
+		$fetched = 0;
+
+		do {
+			$body = array(
+				'repositoryName'  => $config['repo_name'],
+				'commitSpecifier' => $ref,
+			);
+
+			if ( '' !== $folder ) {
+				$body['folderPath'] = $folder;
+			}
+			if ( '' !== $next ) {
+				$body['nextToken'] = $next;
+			}
+
+			$response = $this->codecommit_request( $config, 'CodeCommit_20150413.GetFolder', $body );
+			if ( is_wp_error( $response ) ) {
+				return $response;
+			}
+
+			foreach ( isset( $response['files'] ) && is_array( $response['files'] ) ? $response['files'] : array() as $file ) {
+				if ( ! empty( $file['relativePath'] ) ) {
+					$paths[] = ltrim( (string) $file['relativePath'], '/' );
+					++$fetched;
+				}
+			}
+
+			foreach ( isset( $response['subFolders'] ) && is_array( $response['subFolders'] ) ? $response['subFolders'] : array() as $sub ) {
+				if ( empty( $sub['relativePath'] ) ) {
+					continue;
+				}
+
+				$children = $this->list_archive_files( $config, (string) $sub['relativePath'], $ref, $depth + 1 );
+				if ( is_wp_error( $children ) ) {
+					return $children;
+				}
+				$paths = array_merge( $paths, $children );
+			}
+
+			$next = isset( $response['nextToken'] ) ? (string) $response['nextToken'] : '';
+		} while ( '' !== $next );
+
+		if ( $fetched > 5000 ) {
+			return new WP_Error( 'puck_aws_archive_files', 'The CodeCommit repository exceeds the 5000-file package limit.' );
+		}
+
+		return $paths;
+	}
+
+	/**
+	 * Fetches one file's decoded bytes from CodeCommit.
+	 *
+	 * @param array  $config Repository config.
+	 * @param string $path   File path relative to the repository root.
+	 * @param string $ref    Branch, tag, or commit SHA.
+	 * @return string|WP_Error
+	 */
+	private function fetch_archive_file( array $config, string $path, string $ref ) {
+		$response = $this->codecommit_request(
+			$config,
+			'CodeCommit_20150413.GetFile',
+			array(
+				'repositoryName'  => $config['repo_name'],
+				'filePath'        => $path,
+				'commitSpecifier' => $ref,
+			)
+		);
+
+		if ( is_wp_error( $response ) ) {
+			return $response;
+		}
+
+		if ( ! isset( $response['fileContent'] ) ) {
+			return new WP_Error(
+				'puck_aws_file_unreadable',
+				sprintf( 'CodeCommit returned no content for "%s". Files larger than 6 MB cannot be fetched through this API.', $path )
+			);
+		}
+
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- CodeCommit returns fileContent base64-encoded.
+		$content = base64_decode( (string) $response['fileContent'], true );
+		if ( false === $content ) {
+			return new WP_Error( 'puck_aws_file_decode', sprintf( 'Could not decode "%s" from CodeCommit.', $path ) );
+		}
+
+		return $content;
+	}
+
+	/**
+	 * Sends one signed CodeCommit JSON request.
+	 *
+	 * @param array  $config Repository config.
+	 * @param string $target X-Amz-Target action.
+	 * @param array  $payload Request body.
+	 * @return array|WP_Error Decoded response.
+	 */
+	private function codecommit_request( array $config, string $target, array $payload ) {
+		$body    = wp_json_encode( $payload );
+		$headers = $this->sign_request( $config, $target, $body );
+		$url     = 'https://' . $this->get_host( $config ) . '/';
+
+		return $this->http_request( $url, $body, $headers, 'POST' );
+	}
+
+	/**
+	 * Confirms an SNS subscription after its signature has been verified.
+	 *
+	 * @param array $payload Decoded SNS `SubscriptionConfirmation` envelope.
+	 * @return true|WP_Error
+	 */
+	public function confirm_subscription( array $payload ) {
+		$url   = isset( $payload['SubscribeURL'] ) ? (string) $payload['SubscribeURL'] : '';
+		$parts = wp_parse_url( $url );
+
+		if ( ! is_array( $parts ) || empty( $parts['host'] ) || empty( $parts['scheme'] ) ) {
+			return new WP_Error( 'puck_sns_confirm_url', 'SNS supplied no usable SubscribeURL.' );
+		}
+
+		$host = strtolower( (string) $parts['host'] );
+		if ( 'https' !== strtolower( (string) $parts['scheme'] ) || 1 !== preg_match( '/^sns\.[a-z0-9-]+\.amazonaws\.com(\.cn)?$/', $host ) ) {
+			return new WP_Error( 'puck_sns_confirm_host', 'SNS SubscribeURL is not an AWS SNS endpoint.' );
+		}
+
+		$response = wp_remote_get( $url, array( 'timeout' => 15 ) );
+		if ( is_wp_error( $response ) ) {
+			return $response;
+		}
+
+		$code = (int) wp_remote_retrieve_response_code( $response );
+		if ( $code < 200 || $code >= 300 ) {
+			return new WP_Error( 'puck_sns_confirm_failed', sprintf( 'SNS subscription confirmation returned HTTP %d.', $code ) );
+		}
+
+		return true;
 	}
 
 	/**
@@ -264,14 +513,19 @@ class Puck_Provider_AWS extends Puck_Abstract_Provider {
 	 *  - the canonical string is rebuilt from the signed fields in AWS's order,
 	 *    so a captured message cannot be replayed with altered contents;
 	 *  - the RSA signature is checked with SHA1 or SHA256 per `SignatureVersion`;
-	 *  - when the repository has a webhook secret configured it is read as the
-	 *    expected SNS topic ARN and must match.
+	 *  - the `TopicArn` must equal the topic ARN configured on the repository.
+	 *    Without that binding a correctly signed message from any AWS account's
+	 *    topic would be accepted, so an empty secret fails closed.
 	 *
 	 * @param WP_REST_Request $request Incoming REST request.
-	 * @param string          $secret Expected SNS topic ARN, or '' to accept any topic.
+	 * @param string          $secret Expected SNS topic ARN.
 	 * @return bool
 	 */
 	public function verify_webhook_signature( WP_REST_Request $request, string $secret ) {
+		if ( '' === $secret ) {
+			return false;
+		}
+
 		$type = (string) $request->get_header( 'x-amz-sns-message-type' );
 		if ( '' === $type ) {
 			return false;
@@ -287,11 +541,9 @@ class Puck_Provider_AWS extends Puck_Abstract_Provider {
 			return false;
 		}
 
-		if ( '' !== $secret ) {
-			$topic = isset( $payload['TopicArn'] ) ? (string) $payload['TopicArn'] : '';
-			if ( '' === $topic || ! hash_equals( $secret, $topic ) ) {
-				return false;
-			}
+		$topic = isset( $payload['TopicArn'] ) ? (string) $payload['TopicArn'] : '';
+		if ( '' === $topic || ! hash_equals( $secret, $topic ) ) {
+			return false;
 		}
 
 		$cert_url = isset( $payload['SigningCertURL'] ) ? (string) $payload['SigningCertURL'] : '';
@@ -418,6 +670,15 @@ class Puck_Provider_AWS extends Puck_Abstract_Provider {
 	 * @return array Array with 'ref', 'branch', 'after_sha', 'pusher_name', 'commits'.
 	 */
 	public function parse_webhook_payload( array $payload ) {
+		// SNS wraps the CodeCommit event in a `Message` JSON string; the records
+		// are not at the top level of the delivery.
+		if ( isset( $payload['Message'] ) && is_string( $payload['Message'] ) ) {
+			$decoded = json_decode( $payload['Message'], true );
+			if ( is_array( $decoded ) ) {
+				$payload = $decoded;
+			}
+		}
+
 		$records = isset( $payload['Records'][0] ) ? $payload['Records'][0] : array();
 		$event   = isset( $records['codecommit']['references'][0] ) ? $records['codecommit']['references'][0] : array();
 		$ref     = isset( $event['ref'] ) ? $event['ref'] : '';
@@ -491,9 +752,16 @@ class Puck_Provider_AWS extends Puck_Abstract_Provider {
 			return $response;
 		}
 
+		if ( empty( $response['commitId'] ) ) {
+			return new WP_Error(
+				'puck_aws_push_unverified',
+				'The CreateCommit response contained no commit ID, so the push could not be verified.'
+			);
+		}
+
 		return array(
 			'success'        => true,
-			'new_commit_sha' => isset( $response['commitId'] ) ? $response['commitId'] : 'aws-commit-ok',
+			'new_commit_sha' => (string) $response['commitId'],
 		);
 	}
 }

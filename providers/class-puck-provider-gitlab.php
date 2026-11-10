@@ -338,9 +338,16 @@ class Puck_Provider_GitLab extends Puck_Abstract_Provider {
 			return $response;
 		}
 
+		if ( empty( $response['id'] ) ) {
+			return new WP_Error(
+				'puck_gitlab_push_unverified',
+				'The commit response contained no commit ID, so the push could not be verified.'
+			);
+		}
+
 		return array(
 			'success'        => true,
-			'new_commit_sha' => isset( $response['id'] ) ? $response['id'] : '',
+			'new_commit_sha' => (string) $response['id'],
 		);
 	}
 }

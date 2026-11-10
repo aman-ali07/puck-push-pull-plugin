@@ -101,10 +101,21 @@ class Puck_Webhook_Controller {
 		}
 
 		// 1. Cryptographic signature check. The provider owns this decision: a
-		// driver keyed to a shared secret accepts when none is configured, while a
-		// self-verifying driver (AWS SNS signatures) always validates. Gating the
-		// call itself on "a secret exists" failed open for every such driver.
-		$secret = ! empty( $repo['webhook_secret'] ) ? $repo['webhook_secret'] : '';
+		// driver keyed to a shared secret fails closed when none is configured,
+		// while a self-verifying driver (AWS SNS signatures) always validates.
+		// Gating the call itself on "a secret exists" failed open for every such
+		// driver.
+		//
+		// AWS authenticates the SNS topic, not a shared HMAC: its expected value
+		// is the topic ARN the operator configured. Using the generated webhook
+		// secret here made every SNS delivery fail closed, which is why AWS
+		// auto-deploy never worked.
+		if ( 'aws' === $repo['provider'] ) {
+			$secret = isset( $repo['metadata']['sns_topic_arn'] ) ? (string) $repo['metadata']['sns_topic_arn'] : '';
+		} else {
+			$secret = $this->registry->get_decrypted_webhook_secret( $repo );
+		}
+
 		if ( ! $provider->verify_webhook_signature( $request, $secret ) ) {
 			Puck_Audit_Logger::log(
 				$repo_id,
@@ -116,6 +127,44 @@ class Puck_Webhook_Controller {
 			return new WP_REST_Response(
 				array( 'error' => 'Invalid webhook signature.' ),
 				403
+			);
+		}
+
+		$payload = $request->get_json_params();
+		if ( ! is_array( $payload ) ) {
+			$payload = array();
+		}
+
+		// SNS posts `text/plain`, so WordPress's JSON parameter parser leaves the
+		// payload empty even though the body is valid JSON. Decode the raw body
+		// as a fallback; the signature check above already read the same bytes.
+		if ( empty( $payload ) ) {
+			$decoded = json_decode( (string) $request->get_body(), true );
+			if ( is_array( $decoded ) ) {
+				$payload = $decoded;
+			}
+		}
+
+		// SNS sends a SubscriptionConfirmation before it will deliver any
+		// notification. It is verified like every other SNS message, then the
+		// operator's confirmation URL is called so the subscription completes.
+		if ( 'aws' === $repo['provider'] && isset( $payload['Type'] ) && 'SubscriptionConfirmation' === $payload['Type'] ) {
+			if ( ! method_exists( $provider, 'confirm_subscription' ) ) {
+				return new WP_REST_Response( array( 'error' => 'This provider cannot confirm SNS subscriptions.' ), 501 );
+			}
+
+			$confirmed = $provider->confirm_subscription( $payload );
+			if ( is_wp_error( $confirmed ) ) {
+				return new WP_REST_Response( array( 'error' => $confirmed->get_error_message() ), 502 );
+			}
+
+			return new WP_REST_Response(
+				array(
+					'success' => true,
+					'repo_id' => $repo_id,
+					'status'  => 'subscription_confirmed',
+				),
+				200
 			);
 		}
 
@@ -148,11 +197,6 @@ class Puck_Webhook_Controller {
 		Puck_Webhook_Event_Store::prune();
 
 		// 3. Parse payload and check branch.
-		$payload = $request->get_json_params();
-		if ( ! is_array( $payload ) ) {
-			$payload = array();
-		}
-
 		$parsed        = $provider->parse_webhook_payload( $payload );
 		$target_branch = ! empty( $repo['branch'] ) ? $repo['branch'] : 'main';
 

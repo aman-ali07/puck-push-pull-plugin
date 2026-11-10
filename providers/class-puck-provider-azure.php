@@ -224,8 +224,10 @@ class Puck_Provider_Azure extends Puck_Abstract_Provider {
 	public function filter_http_args( array $args, string $url, array $config ) {
 		// get_api_base() already contains the organisation, project and repository,
 		// so this scopes the credentials to one repository even though the archive
-		// URL is project-wide.
-		if ( 0 === strpos( $url, $this->get_api_base( $config ) ) ) {
+		// URL is project-wide. Compare whole path segments so a repository named
+		// `demo` cannot inherit the token for `demo-extra`.
+		$base = $this->get_api_base( $config );
+		if ( 0 === strpos( $url, $base ) && $this->url_targets_path( $url, (string) wp_parse_url( $base, PHP_URL_PATH ) ) ) {
 			$args = $this->merge_request_headers( $args, $this->get_auth_headers( $config ) );
 		}
 		return $args;
@@ -342,7 +344,17 @@ class Puck_Provider_Azure extends Puck_Abstract_Provider {
 			return $response;
 		}
 
-		$new_sha = isset( $response['commits'][0]['commitId'] ) ? $response['commits'][0]['commitId'] : 'azure-push-ok';
+		$new_sha = isset( $response['commits'][0]['commitId'] ) ? (string) $response['commits'][0]['commitId'] : '';
+		if ( '' === $new_sha ) {
+			$branch_commit = $this->get_branch_commit( $config, $branch );
+			if ( is_wp_error( $branch_commit ) || empty( $branch_commit['sha'] ) ) {
+				return new WP_Error(
+					'puck_azure_push_unverified',
+					'The push response contained no commit ID and the branch head could not be read back, so the push could not be verified.'
+				);
+			}
+			$new_sha = $branch_commit['sha'];
+		}
 
 		return array(
 			'success'        => true,

@@ -229,7 +229,7 @@ class Puck_Provider_Bitbucket extends Puck_Abstract_Provider {
 	 * @return array Filtered args.
 	 */
 	public function filter_http_args( array $args, string $url, array $config ) {
-		if ( false !== strpos( $url, 'bitbucket.org' ) && $this->url_targets_path( $url, '/' . $config['owner'] . '/' . $config['repo_name'] ) ) {
+		if ( $this->url_targets_host( $url, 'bitbucket.org' ) && $this->url_targets_path( $url, '/' . $config['owner'] . '/' . $config['repo_name'] ) ) {
 			$args = $this->merge_request_headers( $args, $this->get_auth_headers( $config ) );
 		}
 		return $args;
@@ -250,6 +250,24 @@ class Puck_Provider_Bitbucket extends Puck_Abstract_Provider {
 			return false;
 		}
 
+		// Bitbucket Cloud signs the raw body with the webhook secret and sends
+		// the digest as `X-Hub-Signature: sha256=<hex>`. Verify that first: it
+		// is the mechanism Bitbucket itself uses, and it never places the secret
+		// in a URL where proxies and logs can capture it.
+		$signature = (string) $request->get_header( 'x-hub-signature' );
+		if ( '' !== $signature ) {
+			$parts = explode( '=', $signature, 2 );
+			if ( 2 !== count( $parts ) || 'sha256' !== strtolower( $parts[0] ) ) {
+				return false;
+			}
+
+			$expected = hash_hmac( 'sha256', (string) $request->get_body(), $secret );
+			return hash_equals( $expected, $parts[1] );
+		}
+
+		// Legacy query/header forms remain for installations configured before
+		// the signed header was supported. They are never accepted when a
+		// signature header is present but invalid (handled above).
 		$query_secret = $request->get_param( 'secret_key' );
 		if ( ! empty( $query_secret ) && hash_equals( $secret, $query_secret ) ) {
 			return true;
@@ -344,13 +362,21 @@ class Puck_Provider_Bitbucket extends Puck_Abstract_Provider {
 			return $response;
 		}
 
-		// Re-fetch branch commit to get newly created commit hash.
+		// Re-fetch the branch to obtain the commit the API just created. A
+		// synthetic success string here used to be written to `.gitcommit` and
+		// the manifest, which made the next diff believe the remote matched a
+		// revision that never existed.
 		$latest_commit = $this->get_branch_commit( $config, $branch );
-		$new_sha       = ( ! is_wp_error( $latest_commit ) && ! empty( $latest_commit['sha'] ) ) ? $latest_commit['sha'] : 'bitbucket-commit-ok';
+		if ( is_wp_error( $latest_commit ) || empty( $latest_commit['sha'] ) ) {
+			return new WP_Error(
+				'puck_bitbucket_push_unverified',
+				'The push was accepted but the new branch head could not be read back, so it could not be verified.'
+			);
+		}
 
 		return array(
 			'success'        => true,
-			'new_commit_sha' => $new_sha,
+			'new_commit_sha' => $latest_commit['sha'],
 		);
 	}
 }

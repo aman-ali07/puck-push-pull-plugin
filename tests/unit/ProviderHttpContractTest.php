@@ -7,9 +7,6 @@
  * `wp_remote_*` transport is mocked, so this proves what Puck sends and how it
  * interprets replies — not that a live provider accepts them.
  *
- * `Puck_Provider_Generic_CLI` is excluded by design: it shells out to the local
- * `git` binary instead of speaking HTTP.
- *
  * @package Puck_Push_Pull
  */
 
@@ -64,6 +61,10 @@ final class ProviderHttpContractTest extends TestCase {
 			'project'         => 'demo-project',
 			'path'            => '',
 			'region'          => 'us-east-1',
+			'metadata'        => array(
+				'project' => 'demo-project',
+				'region'  => 'us-east-1',
+			),
 		);
 	}
 
@@ -227,6 +228,47 @@ final class ProviderHttpContractTest extends TestCase {
 
 		$other = $driver->filter_http_args( array( 'headers' => array() ), 'https://bitbucket.org/someone-else/other-repo/get/main.zip', $config );
 		$this->assertArrayNotHasKey( 'Authorization', $other['headers'] );
+	}
+
+	public function test_azure_filter_http_args_matches_only_its_own_repository(): void {
+		$driver = new \Puck_Provider_Azure();
+		$config = $this->config( 'azure' );
+
+		$own = $driver->filter_http_args( array( 'headers' => array() ), 'https://dev.azure.com/acme/demo-project/_apis/git/repositories/demo-repo/items?path=/VERSION.txt', $config );
+		$this->assertArrayHasKey( 'Authorization', $own['headers'] );
+
+		$prefix = $driver->filter_http_args( array( 'headers' => array() ), 'https://dev.azure.com/acme/demo-project/_apis/git/repositories/demo-repo-extra/items?path=/VERSION.txt', $config );
+		$this->assertArrayNotHasKey( 'Authorization', $prefix['headers'], 'A repository name must match by whole path segment.' );
+	}
+
+	/**
+	 * A repository's token must never travel to a look-alike host whose name
+	 * merely contains `bitbucket.org`.
+	 */
+	public function test_bitbucket_filter_http_args_rejects_a_spoofed_host(): void {
+		$driver = new \Puck_Provider_Bitbucket();
+		$config = $this->config( 'bitbucket' );
+
+		$suffix = $driver->filter_http_args( array( 'headers' => array() ), 'https://bitbucket.org.evil.example/acme/demo-repo/get/main.zip', $config );
+		$this->assertArrayNotHasKey( 'Authorization', $suffix['headers'] );
+
+		$query = $driver->filter_http_args( array( 'headers' => array() ), 'https://evil.example/get/main.zip?next=https://bitbucket.org/acme/demo-repo', $config );
+		$this->assertArrayNotHasKey( 'Authorization', $query['headers'] );
+	}
+
+	/**
+	 * A repository named `demo-repo` must not match `demo-repo-extra`, and the
+	 * path match must ignore anything that only appears in the query string.
+	 */
+	public function test_repository_path_matching_is_segment_aware(): void {
+		$driver = new \Puck_Provider_Gitea();
+		$config = $this->config( 'gitea' );
+
+		$prefix = $driver->filter_http_args( array( 'headers' => array() ), 'https://gitea.com/api/v1/repos/acme/demo-repo-extra/archive/main.zip', $config );
+		$this->assertArrayNotHasKey( 'Authorization', $prefix['headers'] );
+
+		$query = $driver->filter_http_args( array( 'headers' => array() ), 'https://gitea.com/api/v1/repos/someone-else/other-repo/archive/main.zip?next=/api/v1/repos/acme/demo-repo', $config );
+		$this->assertArrayNotHasKey( 'Authorization', $query['headers'] );
 	}
 
 	/**

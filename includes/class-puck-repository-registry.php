@@ -175,14 +175,24 @@ class Puck_Repository_Registry {
 		}
 
 		// Generate a random 64-char webhook secret only when none is stored yet.
-		$webhook_secret = ! empty( $merged['webhook_secret'] ) ? $merged['webhook_secret'] : bin2hex( random_bytes( 32 ) );
+		// It is a bearer credential for the unauthenticated webhook route, so it
+		// is encrypted at rest exactly like a provider token. Legacy plaintext
+		// records are encrypted on their next save.
+		$webhook_secret = ! empty( $merged['webhook_secret'] ) ? (string) $merged['webhook_secret'] : bin2hex( random_bytes( 32 ) );
+		if ( ! self::is_encrypted_payload( $webhook_secret ) ) {
+			$webhook_secret = Puck_Secret_Vault::encrypt( $webhook_secret );
+		}
 
 		// Provider-specific settings are additive: an edit that only changes the
-		// branch must not drop an enterprise URL, project, or region.
+		// branch must not drop an enterprise URL, project, or region. Only the
+		// keys the drivers actually consume survive: `enterprise_url` decides
+		// where a bearer token is sent, so an unvalidated value here would turn a
+		// saved repository into a credential-exfiltration primitive.
 		$metadata = isset( $existing['metadata'] ) && is_array( $existing['metadata'] ) ? $existing['metadata'] : array();
 		if ( isset( $repo['metadata'] ) && is_array( $repo['metadata'] ) ) {
 			$metadata = array_merge( $metadata, $repo['metadata'] );
 		}
+		$metadata = $this->sanitize_metadata( $metadata );
 
 		//
 		// Revision state is split three ways because the tool was conflating facts:
@@ -233,6 +243,14 @@ class Puck_Repository_Registry {
 		$this->repositories = $all;
 		$saved              = update_option( self::OPTION_REPOSITORIES, $all );
 
+		// `update_option()` returns false when the stored value is byte-identical,
+		// which is the normal result of saving an edit that changed nothing. That
+		// is success, not a database failure; reporting it as one made the admin
+		// UI show HTTP 500 for a no-op save.
+		if ( ! $saved && get_option( self::OPTION_REPOSITORIES ) === $all ) {
+			$saved = true;
+		}
+
 		// The manifest records what this install last pushed for one target. A new
 		// record cannot have one, and an edit that changes the entity or its remote
 		// makes the stored tree describe somewhere else — either way the row must
@@ -243,6 +261,75 @@ class Puck_Repository_Registry {
 		}
 
 		return $saved;
+	}
+
+	/**
+	 * Whether a stored value already has a vault envelope.
+	 *
+	 * @param string $value Stored value.
+	 * @return bool
+	 */
+	private static function is_encrypted_payload( $value ) {
+		if ( ! is_string( $value ) || '' === $value ) {
+			return false;
+		}
+
+		return 0 === strpos( $value, 'GCM:' ) || 0 === strpos( $value, 'CBC:' );
+	}
+
+	/**
+	 * Keeps only the provider settings a driver consumes, validated.
+	 *
+	 * Unknown keys are dropped deliberately: any future destination-bearing
+	 * setting must be added here, so a caller cannot smuggle a new URL into an
+	 * existing record and receive a stored token at it.
+	 *
+	 * @param array $metadata Raw metadata.
+	 * @return array Sanitised metadata.
+	 */
+	private function sanitize_metadata( array $metadata ) {
+		$clean = array();
+
+		if ( ! empty( $metadata['enterprise_url'] ) ) {
+			$url   = untrailingslashit( esc_url_raw( trim( (string) $metadata['enterprise_url'] ) ) );
+			$parts = wp_parse_url( $url );
+
+			if ( is_array( $parts ) && ! empty( $parts['host'] ) && empty( $parts['user'] ) && empty( $parts['pass'] ) ) {
+				$scheme = isset( $parts['scheme'] ) ? strtolower( (string) $parts['scheme'] ) : '';
+				if ( in_array( $scheme, array( 'http', 'https' ), true ) ) {
+					$clean['enterprise_url'] = $url;
+				}
+			}
+		}
+
+		if ( ! empty( $metadata['project'] ) ) {
+			$clean['project'] = sanitize_text_field( (string) $metadata['project'] );
+		}
+
+		// GitLab accepts either a numeric project ID or a namespace path. It is
+		// not a destination, but it must still be bounded and character-checked.
+		if ( ! empty( $metadata['project_id'] ) ) {
+			$project_id = sanitize_text_field( (string) $metadata['project_id'] );
+			if ( 1 === preg_match( '#^[A-Za-z0-9_.\-/]{1,255}$#', $project_id ) ) {
+				$clean['project_id'] = $project_id;
+			}
+		}
+
+		if ( ! empty( $metadata['region'] ) ) {
+			$region = sanitize_text_field( (string) $metadata['region'] );
+			if ( 1 === preg_match( '/^[a-z]{2}(?:-[a-z]+)+-\d+$/', $region ) ) {
+				$clean['region'] = $region;
+			}
+		}
+
+		if ( ! empty( $metadata['sns_topic_arn'] ) ) {
+			$arn = sanitize_text_field( (string) $metadata['sns_topic_arn'] );
+			if ( 1 === preg_match( '/^arn:aws(?:-cn|-us-gov)?:sns:[a-z0-9-]+:\d{12}:[A-Za-z0-9_-]+(?:\.fifo)?$/', $arn ) ) {
+				$clean['sns_topic_arn'] = $arn;
+			}
+		}
+
+		return $clean;
 	}
 
 	/**
@@ -377,6 +464,27 @@ class Puck_Repository_Registry {
 		}
 
 		return $token;
+	}
+
+	/**
+	 * Returns a repository's webhook secret as plaintext.
+	 *
+	 * New records are stored encrypted; records written before that change are
+	 * plaintext and are returned unchanged by the vault's legacy path.
+	 *
+	 * @param array|string $repo Repository record or ID.
+	 * @return string Plaintext secret, or '' when none is stored.
+	 */
+	public function get_decrypted_webhook_secret( $repo ) {
+		if ( is_string( $repo ) ) {
+			$repo = $this->get( $repo );
+		}
+
+		if ( empty( $repo ) || ! is_array( $repo ) || empty( $repo['webhook_secret'] ) ) {
+			return '';
+		}
+
+		return Puck_Secret_Vault::decrypt( (string) $repo['webhook_secret'] );
 	}
 
 	/**

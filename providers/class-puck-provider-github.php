@@ -414,7 +414,14 @@ class Puck_Provider_GitHub extends Puck_Abstract_Provider {
 			return $create_commit_response;
 		}
 
-		$new_commit_sha = $create_commit_response['sha'];
+		if ( empty( $create_commit_response['sha'] ) ) {
+			return new WP_Error(
+				'puck_github_push_unverified',
+				'The commit response contained no SHA, so the push could not be verified.'
+			);
+		}
+
+		$new_commit_sha = (string) $create_commit_response['sha'];
 
 		// 6. Update reference on branch.
 		$update_ref_url      = "{$base}/repos/{$owner}/{$repo}/git/refs/heads/" . rawurlencode( $branch );

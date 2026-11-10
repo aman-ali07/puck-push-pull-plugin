@@ -451,7 +451,6 @@ class Puck_Admin {
 
 		// System Health indicators.
 		$has_openssl_gcm = function_exists( 'openssl_encrypt' ) && in_array( 'aes-256-gcm', openssl_get_cipher_methods(), true );
-		$has_proc_open   = Puck_Provider_Generic_CLI::is_available();
 
 		// Active tab.
 		$active_tab = isset( $_GET['tab'] ) ? sanitize_key( $_GET['tab'] ) : 'overview'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
@@ -683,6 +682,7 @@ class Puck_Admin {
 												data-enterprise-url="<?php echo esc_attr( isset( $repo['metadata']['enterprise_url'] ) ? $repo['metadata']['enterprise_url'] : '' ); ?>"
 												data-project="<?php echo esc_attr( isset( $repo['metadata']['project'] ) ? $repo['metadata']['project'] : '' ); ?>"
 												data-region="<?php echo esc_attr( isset( $repo['metadata']['region'] ) ? $repo['metadata']['region'] : '' ); ?>"
+												data-sns-topic-arn="<?php echo esc_attr( isset( $repo['metadata']['sns_topic_arn'] ) ? $repo['metadata']['sns_topic_arn'] : '' ); ?>"
 												data-puck-tooltip="<?php esc_attr_e( 'Configure Repository', 'puck-push-pull' ); ?>" aria-label="<?php esc_attr_e( 'Configure Repository', 'puck-push-pull' ); ?>">
 												<span class="dashicons dashicons-edit"></span>
 											</button>
@@ -822,10 +822,9 @@ class Puck_Admin {
 						<div class="puck-webhooks-list">
 							<?php
 							foreach ( $repositories as $repo ) :
-								$webhook_url = rest_url( 'puck/v1/webhook/' . $repo['id'] );
-								if ( 'bitbucket' === $repo['provider'] ) {
-									$webhook_url = add_query_arg( 'secret_key', $repo['webhook_secret'], $webhook_url );
-								}
+								$webhook_url    = rest_url( 'puck/v1/webhook/' . $repo['id'] );
+								$webhook_secret = $this->registry->get_decrypted_webhook_secret( $repo );
+								$sns_topic_arn  = isset( $repo['metadata']['sns_topic_arn'] ) ? $repo['metadata']['sns_topic_arn'] : '';
 								?>
 								<div class="puck-webhook-item">
 									<div class="puck-webhook-info">
@@ -846,13 +845,25 @@ class Puck_Admin {
 											</div>
 										</div>
 
-										<div class="puck-field-group">
-											<label><?php esc_html_e( 'Secret Key (HMAC-SHA256)', 'puck-push-pull' ); ?></label>
-											<div class="puck-input-group">
-												<input type="text" class="puck-input puck-copy-field" readonly value="<?php echo esc_attr( $repo['webhook_secret'] ); ?>" />
-												<button type="button" class="puck-btn puck-btn-subtle puck-btn-copy" data-text="<?php echo esc_attr( $repo['webhook_secret'] ); ?>"><?php esc_html_e( 'Copy', 'puck-push-pull' ); ?></button>
+										<?php if ( 'aws' === $repo['provider'] ) : ?>
+											<div class="puck-field-group">
+												<label><?php esc_html_e( 'SNS Topic ARN', 'puck-push-pull' ); ?></label>
+												<div class="puck-input-group">
+													<input type="text" class="puck-input puck-copy-field" readonly value="<?php echo esc_attr( $sns_topic_arn ); ?>" />
+													<button type="button" class="puck-btn puck-btn-subtle puck-btn-copy" data-text="<?php echo esc_attr( $sns_topic_arn ); ?>"><?php esc_html_e( 'Copy', 'puck-push-pull' ); ?></button>
+												</div>
+												<small class="puck-hint"><?php esc_html_e( 'Set this when editing the repository. SNS deliveries whose TopicArn does not match are rejected.', 'puck-push-pull' ); ?></small>
 											</div>
-										</div>
+										<?php else : ?>
+											<div class="puck-field-group">
+												<label><?php esc_html_e( 'Secret Key (HMAC-SHA256)', 'puck-push-pull' ); ?></label>
+												<div class="puck-input-group">
+													<input type="password" class="puck-input puck-copy-field" readonly autocomplete="off" value="<?php echo esc_attr( $webhook_secret ); ?>" />
+													<button type="button" class="puck-btn puck-btn-subtle puck-btn-copy" data-text="<?php echo esc_attr( $webhook_secret ); ?>"><?php esc_html_e( 'Copy', 'puck-push-pull' ); ?></button>
+												</div>
+												<small class="puck-hint"><?php esc_html_e( 'Use this value in the provider webhook settings. It is never placed in the payload URL.', 'puck-push-pull' ); ?></small>
+											</div>
+										<?php endif; ?>
 									</div>
 								</div>
 							<?php endforeach; ?>
@@ -1045,6 +1056,13 @@ class Puck_Admin {
 									<input type="text" id="puck_meta_region" class="puck-input" placeholder="us-east-1" />
 								</div>
 								<small class="puck-hint"><?php esc_html_e( 'For CodeCommit, "Owner" is the Access Key ID and "Token" is the Secret Access Key.', 'puck-push-pull' ); ?></small>
+							</div>
+							<div class="puck-field-group" id="puck_meta_sns_group" style="flex:1;display:none;">
+								<label for="puck_meta_sns_topic_arn"><?php esc_html_e( 'SNS Topic ARN', 'puck-push-pull' ); ?></label>
+								<div class="puck-input-group">
+									<input type="text" id="puck_meta_sns_topic_arn" class="puck-input" placeholder="arn:aws:sns:us-east-1:123456789012:puck" />
+								</div>
+								<small class="puck-hint"><?php esc_html_e( 'Required for CodeCommit webhooks: deliveries from any other SNS topic are rejected.', 'puck-push-pull' ); ?></small>
 							</div>
 						</div>
 

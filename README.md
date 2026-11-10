@@ -114,6 +114,10 @@ different claims:
 **Please report a driver that gets something wrong** — the contract tests pin request shapes and
 error handling, but they cannot prove a live API accepts them.
 
+AWS CodeCommit exposes no archive endpoint, so Puck assembles the package from `GetFolder` /
+`GetFile` and feeds it to the WordPress upgrader locally; the per-file API limit is 6 MB and the
+package caps are 100 MB / 5,000 files.
+
 ---
 
 ## Configuration
@@ -315,8 +319,8 @@ Current results, all executed locally:
 
 | Suite | Result |
 |---|---|
-| Lint | 77 PHP files, 0 syntax errors |
-| Unit | **185 tests / 545 assertions** |
+| Lint | 76 PHP files, 0 syntax errors |
+| Unit | **191 tests / 558 assertions** |
 | PHPCS | 0 errors, 0 warnings |
 | PHPStan level 5 | 0 errors |
 | E2E (PHP 8.2 / MariaDB) | **7 passed / 0 failed** — 47 checks |

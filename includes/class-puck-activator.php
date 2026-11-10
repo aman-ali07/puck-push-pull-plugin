@@ -38,23 +38,87 @@ class Puck_Activator {
 	 * @return void
 	 */
 	public static function activate() {
-		self::install_schema();
-
-		// Register default settings if unset.
-		if ( false === get_option( 'puck_settings' ) ) {
-			add_option(
-				'puck_settings',
+		// Network activation runs this hook once for the whole network, but the
+		// plugin's tables and settings are per site (`$wpdb->prefix`, per-site
+		// options). Provision every site instead of leaving the network's other
+		// sites without a schema.
+		if ( function_exists( 'is_multisite' ) && is_multisite() && function_exists( 'get_sites' ) ) {
+			$site_ids = get_sites(
 				array(
-					'enable_cli_fallback'    => false,
-					'backup_retention_count' => 3,
-					'disable_ssl_verify'     => false,
-					'auto_sync_interval'     => 'hourly',
+					'fields' => 'ids',
+					'number' => 0,
 				)
 			);
+
+			foreach ( $site_ids as $site_id ) {
+				if ( ! function_exists( 'switch_to_blog' ) ) {
+					break;
+				}
+
+				switch_to_blog( (int) $site_id );
+				self::activate_site();
+				restore_current_blog();
+			}
+
+			return;
 		}
 
-		// Register current DB version.
+		self::activate_site();
+	}
+
+	/**
+	 * Provisions one site's schema, defaults, and version marker.
+	 *
+	 * @return void
+	 */
+	private static function activate_site() {
+		self::install_schema();
+		self::seed_settings();
 		update_option( 'puck_db_version', PUCK_DB_VERSION );
+	}
+
+	/**
+	 * Creates the default settings row when it is missing.
+	 *
+	 * @return void
+	 */
+	private static function seed_settings() {
+		if ( false !== get_option( 'puck_settings' ) ) {
+			return;
+		}
+
+		add_option(
+			'puck_settings',
+			array(
+				'backup_retention_count' => 3,
+				'disable_ssl_verify'     => false,
+				'auto_sync_interval'     => 'hourly',
+			)
+		);
+	}
+
+	/**
+	 * Provisions a site created after network activation.
+	 *
+	 * @param WP_Site $site New site object.
+	 * @return void
+	 */
+	public static function initialize_site( $site ) {
+		if ( ! is_object( $site ) || empty( $site->blog_id ) || ! function_exists( 'switch_to_blog' ) ) {
+			return;
+		}
+
+		if ( ! function_exists( 'is_plugin_active_for_network' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+
+		if ( function_exists( 'is_plugin_active_for_network' ) && ! is_plugin_active_for_network( plugin_basename( PUCK_PLUGIN_FILE ) ) ) {
+			return;
+		}
+
+		switch_to_blog( (int) $site->blog_id );
+		self::activate_site();
+		restore_current_blog();
 	}
 
 	/**
@@ -67,6 +131,11 @@ class Puck_Activator {
 	 * @return void
 	 */
 	public static function maybe_upgrade() {
+		// A site created after activation has no settings row even though the
+		// network's schema was provisioned. Seeding here covers that site on its
+		// first request without re-running dbDelta on every page load.
+		self::seed_settings();
+
 		if ( PUCK_DB_VERSION === get_option( 'puck_db_version' ) ) {
 			return;
 		}

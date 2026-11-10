@@ -24,6 +24,16 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 - **Open-source project files:** `LICENSE` (GPLv2) and `CONTRIBUTING.md`.
 - **Salt-rotation recovery in one pass (TASK-62):** `Puck_Repository_Registry::get_repositories_needing_token()` identifies the records whose ciphertext no longer opens under the current key (an empty token is "not configured", not "broken"). The Settings tab lists them, and `puck/v1/admin/rotate-tokens` re-encrypts every supplied token and re-verifies each connection in a single submission. The plaintext is never echoed back; a token the provider rejects is still stored and reported per repository. `SECURITY.md` §2 documents the action beside the manual procedure.
 
+### Security hardening — 2026-11-10 audit
+
+- **Credentials cannot be redirected to another host.** `url_targets_path()` now compares parsed path segments (query strings cannot smuggle a repository path), and Bitbucket compares the parsed host instead of `strpos( 'bitbucket.org' )`, so `bitbucket.org.evil.example` never receives the token. `/test-connection` rejects a blank-token request whose provider or `enterprise_url` differs from the stored record, and repository metadata is allowlisted/validated before it is persisted.
+- **Webhook secrets are encrypted at rest** through `Puck_Secret_Vault`; legacy plaintext records migrate on their next save. Bitbucket verifies `X-Hub-Signature` (HMAC-SHA256) and the admin UI no longer puts the secret in the webhook URL.
+- **The vault fails closed.** Key derivation uses the first available WordPress salt and returns an empty key when no salt exists; the previous constant fallback made every install share one key.
+- **Pushes report the real commit.** GitHub, GitLab, Bitbucket, Gitea, Azure, and AWS no longer substitute synthetic values such as `gitea-push-ok` for a commit SHA, and Gitea/Azure/Bitbucket read the branch head back before reporting success.
+- **AWS CodeCommit is functional end to end.** The package locator is an internal `puck-aws://` reference assembled from `GetFolder`/`GetFile` (CodeCommit has no archive endpoint), and SNS `SubscriptionConfirmation` messages are verified and confirmed. The expected topic is the validated `metadata.sns_topic_arn`.
+- **Multisite provisioning.** Network activation provisions the schema and settings for every site, and `wp_initialize_site` provisions sites created later.
+- **The unregistered Generic Git CLI driver was removed**, along with its advertised provider row and tests; it had no settings surface and still contained a synthetic success SHA.
+
 ### Fixed
 
 - **Version mismatch (ISSUE-02):** plugin header and `PUCK_VERSION` both `1.1.0`.
