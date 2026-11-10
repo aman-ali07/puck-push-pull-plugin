@@ -6,10 +6,12 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 
 ---
 
-## [Unreleased]
+## [1.1.1] — 2026-11-10
 
-**Runtime version constant:** `PUCK_VERSION` = `1.1.0` (not bumped yet — this
-section describes work landed on `release/1.1.0` after the `v1.1.0` tag).
+**Runtime version constant:** `PUCK_VERSION` = `1.1.1`
+**Plugin header:** `Version: 1.1.1` (aligned)
+**Database schema version:** `PUCK_DB_VERSION` = `1.1.1` (unchanged — this release
+adds no schema)
 
 ### Fixed
 

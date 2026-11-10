@@ -4,7 +4,7 @@ Tags: git, deployment, github, gitlab, version control
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.1.0
+Stable tag: 1.1.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -102,6 +102,12 @@ A documented subset, not the full Gitignore specification:
 * Negation (`!pattern`) is **not** supported. A line beginning with `!` is matched as a literal glob rather than as a negation, so it un-excludes nothing: a file you meant to re-include stays excluded. Remove the earlier rule instead.
 
 == Changelog ==
+
+= 1.1.1 =
+* Gitea, Forgejo and Codeberg pushes wrote zero-byte files and reported success: the shared transport now labels JSON request bodies, which those servers require.
+* A scheduled push that keeps failing for the same reason is recorded in the audit log once, so `wp puck logs` explains why auto-push never succeeds.
+* Large pushes are split into commits of at most 100 files / 10 MB, and a push that stops part-way says which part failed instead of returning an opaque timeout.
+* The live-provider harness no longer asserts body-tamper rejection for webhooks that authenticate with a shared header value (GitLab, Bitbucket, Azure).
 
 = 1.1.0 =
 * Push and pull for themes and plugins across seven Git providers.

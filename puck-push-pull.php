@@ -3,7 +3,7 @@
  * Plugin Name:       Puck Push & Pull
  * Plugin URI:        https://github.com/aman-ali07/Puck-Push-Pull
  * Description:       Multi-platform bidirectional Git synchronization engine for WordPress. Push and deploy themes and plugins across GitHub, GitLab, Bitbucket, Gitea, Azure DevOps, and AWS CodeCommit.
- * Version:           1.1.0
+ * Version:           1.1.1
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Harsh Trivedi
@@ -34,7 +34,7 @@
 defined( 'ABSPATH' ) || exit;
 
 // Plugin Core Constants.
-define( 'PUCK_VERSION', '1.1.0' );
+define( 'PUCK_VERSION', '1.1.1' );
 define( 'PUCK_DB_VERSION', '1.1.1' );
 define( 'PUCK_PLUGIN_FILE', __FILE__ );
 define( 'PUCK_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
