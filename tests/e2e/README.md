@@ -192,13 +192,29 @@ stays comparable and is never read as a pass.
 
 ### Self-hosted lanes
 
-**Host requirement for the GitLab lane:** `gitlab/gitlab-ce:19.4.5-ce.0` wants
-several GB of RAM and several minutes of first-boot reconfiguration. On a
-workstation with ~3 GB free it never finished reconfiguring and never answered on
-`localhost:8093` — the run aborts at "GitLab never answered". That is a host
-limit, not a plugin result, and it must not be read as a pass or as a failure.
-Stop any other heavy stacks first, or run this lane on a machine with the memory
-to spare.
+**Host requirement for the GitLab lane — read this before running it.**
+`gitlab/gitlab-ce:19.4.5-ce.0` needs **4 GB+ of free RAM** and **~10 minutes** of
+first-boot reconfiguration. Attempted on 2026-11-10 and it never finished
+reconfiguring: it never answered on `localhost:8093`, so the lane aborted at
+"GitLab never answered" after its 20-minute wait. That was a host limit, not a
+plugin result, and it must not be read as either a pass or a failure.
+
+The host had ~3 GB free because other heavy stacks were resident. **Before
+running this lane, stop the `supabase` and `kioku-selfhost` stacks** (and
+anything else large) to free RAM:
+
+```bash
+docker compose -f ~/path/to/supabase/docker-compose.yml down   # if present
+docker compose -f ~/path/to/kioku-selfhost/docker-compose.yml down
+free -g                                                         # confirm 4 GB+
+tests/e2e/provider-live-gitlab.sh
+```
+
+The pass criterion is the trailing `PROVIDER_SUMMARY checks=20 failures=0` line,
+not the shell exit code (`wp eval-file` cannot set it), and the write round trip
+must have actually executed rather than been reported as a skip — this is the
+write lane. Until it runs green, GitLab stays "unverified live today" in
+`TESTING.md`; the earlier 20/20 record does not describe the current code.
 
 Two drivers can be verified end to end without a hosted account, because the
 software itself can run locally. Each script provisions a throwaway user, token
