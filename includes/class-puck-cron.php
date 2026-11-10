@@ -167,8 +167,11 @@ class Puck_Cron {
 	 * Pushes repositories that opted into automatic sync.
 	 *
 	 * Opt-in only; runs on the existing `auto_sync_interval`, never force-pushes,
-	 * and yields to an in-flight deploy. The no-op skips are not audited because
-	 * this runs on a schedule and would otherwise spam the log.
+	 * and yields to an in-flight deploy. Successful no-ops are not audited because
+	 * this runs on a schedule and would otherwise spam the log. A push that
+	 * returns an error is different: it is recorded on the repository status so
+	 * "enabled but unable to push" is visible instead of looking like "nothing
+	 * changed".
 	 *
 	 * @return void
 	 */
@@ -193,11 +196,22 @@ class Puck_Cron {
 			}
 
 			// execute_push guards the missing directory, empty tree, oversized files
-			// and divergence, and logs its own failures.
-			$this->push_manager->execute_push(
+			// and divergence. Divergence and the structural guards return without
+			// writing an audit row, so surface the failure on the status instead of
+			// discarding it: otherwise a repository that can never push is
+			// indistinguishable from one with nothing to push.
+			$result = $this->push_manager->execute_push(
 				$repo['id'],
 				sprintf( 'Puck auto-sync: %d file change(s)', (int) $diff['total_changes'] )
 			);
+
+			if ( is_wp_error( $result ) && 'puck_no_changes' !== $result->get_error_code() ) {
+				$this->registry->update_status(
+					$repo['id'],
+					'error',
+					'Auto-push failed: ' . $result->get_error_message()
+				);
+			}
 		}
 	}
 

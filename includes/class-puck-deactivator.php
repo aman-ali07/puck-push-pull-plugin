@@ -41,8 +41,11 @@ class Puck_Deactivator {
 		delete_site_transient( 'update_themes' );
 		delete_site_transient( 'update_plugins' );
 
-		// Clear any scheduled sync events.
+		// Clear every scheduled event this plugin owns. A recurring event left
+		// behind has no callback while the plugin is inactive and would fire as a
+		// no-op forever.
 		wp_clear_scheduled_hook( 'puck_cron_check_updates' );
+		wp_clear_scheduled_hook( 'puck_cron_auto_push' );
 		wp_clear_scheduled_hook( 'puck_cron_prune_logs' );
 	}
 }

@@ -6,21 +6,7 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 
 ---
 
-## [Unreleased]
-
-### Added
-
-- **Opt-in auto-push (`auto_push`)**, off by default. `Puck_Cron::handle_auto_push()` runs on the existing `auto_sync_interval` and commits local file changes for repositories that opted in, with the message `Puck auto-sync: <n> file change(s)`. It never force-pushes, skips an empty diff without writing audit noise, and skips a repository while a deploy job for it is `pending`/`running` so a tree mid-replacement is never committed. The flag existed in the schema and was rendered as a `data-auto-push` attribute but had no consumer; the settings modal now carries a toggle beside auto-deploy, and `wp puck status` reports it.
-- **Both repo automations are now opt-in.** The auto-deploy checkbox is no longer pre-checked when connecting a repository, matching the production posture already stated in `DEPLOYMENT.md`.
-
-### Fixed
-
-- **A push from this install no longer redeploys itself.** The provider webhook for a commit this install just pushed used to queue a full backup + archive reinstall of the revision already on disk. `Puck_Deploy_Queue::needs_deploy()` now compares the target against `last_deployed_sha`: the webhook answers `200 {queued:false, reason:"already_current"}`, and a job that reaches the worker after another path installed its revision ends as `skipped` instead of reinstalling. The comparison is in one predicate used by both entry points.
-- **A deploy now re-baselines the manifest.** `Puck_Repository_Registry::refresh_manifest()` records the deployed tree after a successful install, narrowed to the file list the staged package contained (captured at `upgrader_source_selection`, relative to the staged root, so provider wrapper folders make no difference). Previously only a push wrote a baseline, so the first push after an inbound deploy reported the entire deployed tree as local changes and committed it back. The narrowing keeps a local-only file that predates the deploy visible as a change instead of adopting it as synced; a package list that matches nothing on disk falls back to the full scan and writes an audit row. It refuses to write an empty tree.
-
----
-
-## [1.1.0] — 2026-11-06
+## [1.1.0] — 2026-11-10
 
 **Runtime version constant:** `PUCK_VERSION` = `1.1.0`
 **Plugin header:** `Version: 1.1.0` (aligned)
@@ -28,7 +14,9 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 
 ### Added
 
-- **Unit test suite** (`tests/unit/`, 20 files) using PHPUnit 10.5 + Brain Monkey, with a custom WordPress bootstrap, `$wpdb` double, and upgrader fixtures. Dev-only `composer.json` / `phpunit.xml`; runtime remains dependency-free.
+- **Opt-in auto-push (`auto_push`)**, off by default. `Puck_Cron::handle_auto_push()` runs on the existing `auto_sync_interval` and commits local file changes for repositories that opted in, with the message `Puck auto-sync: <n> file change(s)`. It never force-pushes, skips an empty diff without writing audit noise, and skips a repository while a deploy job for it is `pending`/`running` so a tree mid-replacement is never committed. A push that fails for a reason other than "nothing changed" is recorded on the repository status, so an install that can never push is visible instead of looking idle. The settings modal carries a toggle beside auto-deploy, and `wp puck status` reports it.
+- **Both repo automations are now opt-in.** The auto-deploy checkbox is no longer pre-checked when connecting a repository, matching the production posture already stated in `DEPLOYMENT.md`.
+- **Unit test suite** (`tests/unit/`, 22 files) using PHPUnit 10.5 + Brain Monkey, with a custom WordPress bootstrap, `$wpdb` double, and upgrader fixtures. Dev-only `composer.json` / `phpunit.xml`; runtime remains dependency-free.
 - **Archive safety validation** (`Puck_Archive_Sanitizer`): rejects `..` segments, absolute POSIX/Windows paths, null bytes, symlinks, >10,000 entries, and >100 MB uncompressed packages. Wired through `upgrader_pre_download` only during Puck-initiated upgrades (`Puck_Silent_Upgrader::$validate_downloads` + `finally` cleanup).
 - **Audit metadata:** `puck_logs` gains `correlation_id` (UUID v4, generated per log record unless the caller supplies one), `actor` (user ID), and `duration` (decimal seconds). `Puck_Audit_Logger::new_correlation_id()` added.
 - **Schema upgrade path:** `Puck_Activator::maybe_upgrade()` runs `dbDelta` on `plugins_loaded` when `puck_db_version` differs from `PUCK_DB_VERSION`.
@@ -50,6 +38,9 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 
 ### Fixed
 
+- **A push from this install no longer redeploys itself.** The provider webhook for a commit this install just pushed used to queue a full backup + archive reinstall of the revision already on disk. `Puck_Deploy_Queue::needs_deploy()` now compares the target against `last_deployed_sha` (falling back to `last_commit_sha` for legacy records): the webhook answers `200 {queued:false, reason:"already_current"}`, and a job that reaches the worker after another path installed its revision ends as `skipped` instead of reinstalling. The comparison is one predicate used by both entry points.
+- **A deploy now re-baselines the manifest.** `Puck_Repository_Registry::refresh_manifest()` records the deployed tree after a successful install, narrowed to the file list the staged package contained (captured at `upgrader_source_selection`, relative to the staged root, so provider wrapper folders make no difference). Previously only a push wrote a baseline, so the first push after an inbound deploy reported the entire deployed tree as local changes and committed it back. The narrowing keeps a local-only file that predates the deploy visible as a change instead of adopting it as synced; a package list that matches nothing on disk falls back to the full scan and writes an audit row. It refuses to write an empty tree.
+- **Every scheduled event is cleared on deactivation and uninstall.** `puck_cron_auto_push` was added after the deactivator's list was written, and uninstall only cleared the deploy worker, so recurring events survived with no callback.
 - **Version mismatch (ISSUE-02):** plugin header and `PUCK_VERSION` both `1.1.0`.
 - **Large-file push (ISSUE-03):** `execute_push()` returns `WP_Error( 'puck_file_too_large' )` with the offending paths before reading file contents.
 - **Composer dependencies are no longer dropped from pushes (ISSUE-27):** `vendor/` was in the built-in ignore list beside `node_modules`, so a plugin that ships Composer dependencies was committed without its autoloader and deployed as an entity that could not load — while the push reported success. `vendor/` is now included; `node_modules` is still excluded. The built-in exclusions and the supported `.gitignore` subset are documented in the `readme.txt` FAQ.
@@ -86,7 +77,7 @@ The 1.1.0 tree is now gated mechanically rather than by checklist:
 - **`tools/release-gate.php`** (`composer release-check`) asserts, and fails the build on:
   version agreement across the plugin header / `PUCK_VERSION` / `readme.txt` `Stable tag` /
   `CHANGELOG.md`; absence of licensing placeholders; a real `Copyright (C)` notice in
-  `LICENSE`; a GPL header in all 34 shipped PHP files; a `Plugin URI` that is not an
+  `LICENSE`; a GPL header in all 33 shipped PHP files; a `Plugin URI` that is not an
   unowned wordpress.org slug; `.distignore` coverage of every internal document; and a
   text domain that loads from the shipped `languages/` directory.
 - **`tools/build-zip.php`** (`composer build`) produces the distributable from
@@ -95,7 +86,7 @@ The 1.1.0 tree is now gated mechanically rather than by checklist:
   `tests/`, `tools/`, and every internal process document.
 - **`.distignore`** added — the single definition of what ships, read by the build script
   and asserted by the release workflow.
-- **Per-file GPLv2 headers** applied to all 34 shipped PHP files
+- **Per-file GPLv2 headers** applied to all 33 shipped PHP files
   (`tools/add-license-headers.php`, idempotent).
 - **`LICENSE`** now carries the project copyright notice naming both holders.
 - **`Plugin URI`** corrected from `https://wordpress.org/plugins/puck-push-pull/` — a slug
@@ -142,10 +133,10 @@ pinned where the failure was behavioral:
 
 ### Verification performed
 
-- `composer lint` (`tools/lint.php`) reports all 75 PHP files outside `vendor/` as syntax-clean.
+- `composer lint` (`tools/lint.php`) reports all 77 PHP files outside `vendor/` as syntax-clean.
 - Plugin boot smoke test executed with WordPress-function stubs: **7 providers registered**, `PUCK_VERSION=1.1.0`, `PUCK_DB_VERSION=1.1.1`, `Puck_Archive_Sanitizer` loaded.
 - Archive sanitizer exercised with real ZIPs: valid archive → `true`; `../../evil.php` → `puck_zip_unsafe_entry`; missing file → `puck_zip_missing`; `..`, absolute, Windows-drive, and null-byte paths rejected; `a/./b` and normal paths accepted.
-- **Unit suite executed clean:** 164 cases, 0 failures / 494 assertions (PHP 8.3.6). `composer cs` reports 0 errors / 0 warnings and `composer analyse` reports 0 errors. `composer` is not on `PATH` in that environment; the equivalent direct `vendor/bin/` invocations are documented in `AGENTS.md` §9.
+- **Unit suite executed clean:** 206 tests, 0 failures / 594 assertions (PHP 8.3.6). `composer cs` reports 0 errors / 0 warnings and `composer analyse` reports 0 errors. `composer` is not on `PATH` in that environment; the equivalent direct `vendor/bin/` invocations are documented in `AGENTS.md` §9.
 
 ### Known gaps still open in this release
 
@@ -155,15 +146,29 @@ current, verified state rather than the original draft.
 - The `rename()` inside WordPress's upgrader is not replaced, so a failure mid-extraction
   is covered by the snapshot rather than prevented (ISSUE-04). Staged-package validation
   runs *before* the move, and the post-deploy health check covers what only appears after.
-- Salt-rotation recovery is a documented procedure plus detection, not a "rotate and
-  re-verify" button (ISSUE-17, deferred to 1.2.0).
 - Gitignore matching implements a documented subset of the Git spec, not the full spec
   (TASK-23, deferred to 1.2.0).
-- Provider drivers are covered by contract tests with mocked HTTP. No live API call is
-  made against any provider, so "implemented" is not "verified against the real service"
-  for the seven drivers.
+- GitHub is verified against the live API (18/18 checks, two consecutive runs). The other
+  six drivers are covered by contract tests with mocked HTTP only, so "implemented" is not
+  "verified against the real service" for them.
 - Concurrency is proven for N processes on one host under one database, not for
   multi-host contention against a shared database.
+- **Manual rollback does not re-baseline the manifest.** `POST /admin/rollback` and
+  `wp puck rollback` restore the snapshot and write an audit row, but leave the manifest
+  and revision state describing the revision that was rolled back. With `auto_push`
+  enabled, the next cron run sees the restored tree as local changes and would commit a
+  revert of the shared branch. Keep `auto_push` off on repositories you may need to roll
+  back until the rollback path is re-baselined.
+- **A failed manifest write after a deploy is not surfaced.** `refresh_manifest()` ignores
+  `save_manifest()`'s return value, so a database write failure leaves the previous
+  baseline in place while the deploy is still reported as successful.
+- **The already-current check trusts a registry field.** `needs_deploy()` compares against
+  `last_deployed_sha`, which a webhook delivery arriving mid-deploy can move. The window is
+  narrow (one repository, one concurrent delivery) and a later delivery for a new revision
+  still deploys.
+- **Auto-push widens the push lock window.** The cron handler hashes the tree once for the
+  diff and again inside the push, so a slow push can outlast the deploy queue's retry
+  budget (5 attempts × 60 s) and a queued deploy can be reported as failed without running.
 
 ---
 

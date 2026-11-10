@@ -74,7 +74,7 @@ final class CronTest extends TestCase {
 	 * Builds the scheduler with doubles.
 	 *
 	 * @param array $repos Repositories returned by the registry.
-	 * @return array{0: Puck_Cron, 1: Puck_Update_Manager, 2: Puck_Push_Manager}
+	 * @return array{0: Puck_Cron, 1: Puck_Update_Manager, 2: Puck_Push_Manager, 3: Puck_Repository_Registry}
 	 */
 	private function scheduler( array $repos = array() ) {
 		$registry = new class( $repos ) extends \Puck_Repository_Registry {
@@ -84,6 +84,13 @@ final class CronTest extends TestCase {
 			 * @var array
 			 */
 			private $repos;
+
+			/**
+			 * Status updates recorded by update_status().
+			 *
+			 * @var array<int, array{0: string, 1: string, 2: string}>
+			 */
+			public $statuses = array();
 
 			/**
 			 * @param array $repos Repositories.
@@ -97,6 +104,16 @@ final class CronTest extends TestCase {
 			 */
 			public function get_all() {
 				return $this->repos;
+			}
+
+			/**
+			 * @param string $id      Repository ID.
+			 * @param string $status  Status key.
+			 * @param string $message Status message.
+			 * @return void
+			 */
+			public function update_status( $id, $status, $message = '' ) {
+				$this->statuses[] = array( $id, $status, $message );
 			}
 		};
 
@@ -140,6 +157,13 @@ final class CronTest extends TestCase {
 			public $pushed = array();
 
 			/**
+			 * Result returned by execute_push().
+			 *
+			 * @var array|\WP_Error
+			 */
+			public $push_result = array();
+
+			/**
 			 * No parent construction needed.
 			 */
 			public function __construct() {}
@@ -157,16 +181,16 @@ final class CronTest extends TestCase {
 			 * @param string $message Commit message.
 			 * @param string $branch  Target branch.
 			 * @param bool   $force   Bypass divergence check.
-			 * @return array
+			 * @return array|\WP_Error
 			 */
 			public function execute_push( $repo_id, $message, $branch = '', $force = false ) {
 				$this->pushed[] = array( $repo_id, $message, $branch, $force );
 
-				return array();
+				return $this->push_result;
 			}
 		};
 
-		return array( new \Puck_Cron( $registry, $manager, $pusher ), $manager, $pusher );
+		return array( new \Puck_Cron( $registry, $manager, $pusher ), $manager, $pusher, $registry );
 	}
 
 	/**
@@ -321,6 +345,44 @@ final class CronTest extends TestCase {
 		$cron->handle_auto_push();
 
 		$this->assertSame( array(), $pusher->pushed );
+	}
+
+	/**
+	 * A scheduled push that cannot make progress must be visible.
+	 *
+	 * Divergence, a missing directory and an empty tree return WP_Error without
+	 * writing an audit row, so without a status write an install that has never
+	 * been able to auto-push is indistinguishable from one with nothing to push.
+	 */
+	public function test_auto_push_records_a_failed_push_on_the_status(): void {
+		Functions\when( 'get_option' )->justReturn( array() );
+
+		list( $cron, , $pusher, $registry ) = $this->scheduler( array( array( 'id' => 'theme-one', 'auto_push' => true ) ) );
+		$pusher->diff        = array( 'total_changes' => 1 );
+		$pusher->push_result = new \WP_Error( 'puck_divergence_conflict', 'Remote branch has newer commits.' );
+
+		$cron->handle_auto_push();
+
+		$this->assertCount( 1, $registry->statuses );
+		$this->assertSame( 'theme-one', $registry->statuses[0][0] );
+		$this->assertSame( 'error', $registry->statuses[0][1] );
+		$this->assertStringContainsString( 'Auto-push failed:', $registry->statuses[0][2] );
+		$this->assertStringContainsString( 'newer commits', $registry->statuses[0][2] );
+	}
+
+	/**
+	 * "Nothing left to push" is a normal race, not a failure worth flagging.
+	 */
+	public function test_auto_push_does_not_flag_no_changes_as_an_error(): void {
+		Functions\when( 'get_option' )->justReturn( array() );
+
+		list( $cron, , $pusher, $registry ) = $this->scheduler( array( array( 'id' => 'theme-one', 'auto_push' => true ) ) );
+		$pusher->diff        = array( 'total_changes' => 1 );
+		$pusher->push_result = new \WP_Error( 'puck_no_changes', 'No local file changes detected to commit.' );
+
+		$cron->handle_auto_push();
+
+		$this->assertSame( array(), $registry->statuses );
 	}
 
 	/**

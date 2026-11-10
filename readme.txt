@@ -18,7 +18,9 @@ Puck Push & Pull connects a WordPress theme or plugin to a Git repository. Push 
 
 **Deployments fail safe.** Before any install the plugin snapshots the live entity. If WordPress reports an upgrade failure, or if the deployed theme or plugin turns out to be unloadable afterwards, the snapshot is restored from a staged copy so the previous state comes back exactly. A deploy that produced nothing usable is not reported as a success.
 
-**Webhooks are verified and deduplicated.** Inbound webhook deliveries are signature-verified per provider (HMAC where the provider supports it, SNS message verification for AWS CodeCommit), and repeat deliveries of the same payload are recorded so a retried hook does not deploy twice.
+**Webhooks are verified and deduplicated.** Inbound webhook deliveries are signature-verified per provider (HMAC where the provider supports it, SNS message verification for AWS CodeCommit), and repeat deliveries of the same payload are recorded so a retried hook does not deploy twice. A delivery for the revision already installed is acknowledged without queueing another install.
+
+**Automation is opt-in in both directions.** Auto-deploy installs a pushed revision when the webhook arrives; auto-push commits local file changes on the same schedule as the update check. Both toggles are off for a new repository, and auto-push never force-pushes.
 
 **Secrets are encrypted at rest.** Provider tokens are stored encrypted with AES-256-GCM, keyed from your WordPress salts. No credentials are written to files, and nothing is sent to any server other than the Git provider you configure.
 
@@ -55,6 +57,8 @@ The live theme or plugin is snapshotted before the install starts. A package wit
 = Do webhook deploys run immediately? =
 
 The delivery is accepted immediately, but the deploy is queued and executed by WP-Cron (`puck_run_deploy_job`). On a low-traffic site, or one that defines `DISABLE_WP_CRON`, that means a push can arrive and the deploy waits until cron next runs. For prompt deployments, add a system cron job that calls `wp cron event run --due-now`.
+
+A delivery for the revision that is already installed is answered `200 { "queued": false, "reason": "already_current" }` and is not queued. That is the normal result when this site's own push echoes back through the provider; it is not a failure. A queued job that finds its revision already installed by another path ends with status `skipped`.
 
 = Where are the pre-deployment backups stored? =
 
@@ -103,7 +107,9 @@ A documented subset, not the full Gitignore specification:
 * Push and pull for themes and plugins across seven Git providers.
 * Pre-deployment snapshots with automatic rollback on upgrade failure or an unloadable result.
 * Webhook receivers with per-provider signature verification and delivery deduplication.
-* Webhook deployments run on a background queue and answer `202`, so a slow upgrade cannot trigger a provider retry of work that is still succeeding.
+* Webhook deployments run on a background queue and answer `202`, so a slow upgrade cannot trigger a provider retry of work that is still succeeding. A delivery for the installed revision is answered `200` `already_current`, and a job for an already-installed revision ends as `skipped`.
+* Opt-in auto-push commits local file changes on the update-check schedule; auto-deploy and auto-push are both off for a new repository.
+* A successful deploy re-baselines the manifest, so the next push reports real local changes instead of the whole deployed tree.
 * Packages are validated while still staged, so a badly structured archive is refused before it replaces the live plugin or theme.
 * AES-256-GCM encryption for stored tokens **and webhook secrets**, keyed from WordPress salts.
 * Provider tokens are bound to their provider host and path; a connection test with a blank token cannot redirect a stored credential to another server.

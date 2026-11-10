@@ -92,6 +92,10 @@ repository. Existing installs are upgraded in place on `plugins_loaded` via idem
 5. Go to **Commit & Push Studio**, **Rescan**, and push your first commit.
 6. For automatic deployment, open **Webhooks & Auto-Deploy**, copy the payload URL and secret
    into your provider's webhook settings, and enable *Automatic Deployment on Push*.
+7. For scheduled commits, enable *Automatic Push on Change* in the same repository settings.
+
+Both automations are **off for every new repository**; manual Push Studio and Deploy remain
+the normal path until you opt in.
 
 ---
 
@@ -103,7 +107,7 @@ different claims:
 
 | Provider | Driver | State |
 |---|---|---|
-| GitHub (.com & Enterprise Server) | `Puck_Provider_GitHub` | Implemented; covered by contract tests, **no live round trip recorded** |
+| GitHub (.com & Enterprise Server) | `Puck_Provider_GitHub` | Implemented; contract-tested **and verified live** — 18/18 checks on two consecutive runs against a disposable private repository |
 | GitLab (.com & self-hosted) | `Puck_Provider_GitLab` | Implemented; covered by contract tests, **no live round trip recorded** |
 | Atlassian Bitbucket Cloud | `Puck_Provider_Bitbucket` | Implemented; covered by contract tests, **no live round trip recorded** |
 | Gitea & Forgejo | `Puck_Provider_Gitea` | Implemented; covered by contract tests, **no live round trip recorded** |
@@ -135,7 +139,8 @@ Everything is configured from the admin UI. Per-repository settings:
 | Tracking branch | Default `main` |
 | Update channel | `branch` (every commit) or `release` (tagged SemVer releases only) |
 | Access token / app password | Stored encrypted; needs read **and** write scope |
-| Automatic deployment on push | Enables webhook-triggered upgrades |
+| Automatic deployment on push | Enables webhook-triggered upgrades; off by default |
+| Automatic push on change | Commits local changes on the update-check schedule; off by default, never force-pushes |
 
 ### Optional constants
 
@@ -192,7 +197,10 @@ Auto-deploy deliveries arrive at `wp-json/puck/v1/webhook/<repo_id>` with provid
 signature verification.
 
 A webhook answers **`202`** after authenticating and queueing the work — never `200` with a
-silent failure. That is why `/admin/jobs` and `wp puck jobs` exist: a `202` says the delivery was
+silent failure. The one deliberate `200` is `{ "queued": false, "reason": "already_current" }`
+for a delivery that names the revision already installed, which is what this install's own
+push looks like when the provider echoes it back; queueing it would reinstall an identical
+tree. That is why `/admin/jobs` and `wp puck jobs` exist: a `202` says the delivery was
 accepted, and something has to be able to say whether the deploy then succeeded.
 
 ---
@@ -319,8 +327,8 @@ Current results, all executed locally:
 
 | Suite | Result |
 |---|---|
-| Lint | 76 PHP files, 0 syntax errors |
-| Unit | **191 tests / 558 assertions** |
+| Lint | 77 PHP files, 0 syntax errors |
+| Unit | **206 tests / 594 assertions** |
 | PHPCS | 0 errors, 0 warnings |
 | PHPStan level 5 | 0 errors |
 | E2E (PHP 8.2 / MariaDB) | **7 passed / 0 failed** — 47 checks |
