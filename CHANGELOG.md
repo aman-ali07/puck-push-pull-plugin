@@ -6,14 +6,16 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 
 ---
 
-## [Unreleased] — post-1.1.1 ship review
+## [1.1.1] — 2026-11-10
 
-**Runtime version constant:** `PUCK_VERSION` = `1.1.1` (no bump yet — releasing
-this needs a version decision, since `v1.1.1` is already tagged)
+**Runtime version constant:** `PUCK_VERSION` = `1.1.1`
+**Plugin header:** `Version: 1.1.1` (aligned)
+**Database schema version:** `PUCK_DB_VERSION` = `1.1.1` (unchanged — this release
+adds no schema)
 
-Both defects were found by re-reading the push and deploy failure paths during
-the ship review, reproduced with a failing unit test first, and fixed with the
-test left in place.
+The two defects below were found by re-reading the push and deploy failure paths
+during the ship review, reproduced with a failing unit test first, and fixed with
+the test left in place.
 
 ### Fixed
 
@@ -68,16 +70,7 @@ test left in place.
 - Both fixes were mutation-tested: reverting the guard or the status change makes
   the corresponding test fail.
 
----
-
-## [1.1.1] — 2026-11-10
-
-**Runtime version constant:** `PUCK_VERSION` = `1.1.1`
-**Plugin header:** `Version: 1.1.1` (aligned)
-**Database schema version:** `PUCK_DB_VERSION` = `1.1.1` (unchanged — this release
-adds no schema)
-
-### Fixed
+### Fixed (pre-tag 1.1.1 work)
 
 - **Gitea, Forgejo and Codeberg pushes wrote empty files (ISSUE-36).** The shared
   transport JSON-encoded an array body but never sent
