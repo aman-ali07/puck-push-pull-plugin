@@ -403,7 +403,18 @@ class Puck_CLI {
 			$this->fail_wp_error( '', $res );
 		}
 
-		WP_CLI::success( sprintf( 'Rolled back %s to snapshot %s!', $slug, basename( $latest_zip ) ) );
+		// Keep the manifest in step with the restored tree, or the next scheduled
+		// push would commit the rollback to the branch it was rolled back from.
+		$rebaselined = $registry->rebaseline_after_rollback( $repo['id'] );
+
+		WP_CLI::success(
+			sprintf(
+				'Rolled back %s to snapshot %s!%s',
+				$slug,
+				basename( $latest_zip ),
+				$rebaselined ? ' Manifest baseline refreshed.' : ' Manifest baseline left unchanged.'
+			)
+		);
 	}
 
 	/**

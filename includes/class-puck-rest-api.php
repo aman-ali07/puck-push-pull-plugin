@@ -452,6 +452,11 @@ class Puck_Rest_API {
 			return new WP_REST_Response( array( 'error' => $res->get_error_message() ), 500 );
 		}
 
+		// The restored tree is now what is on disk. Without this the baseline keeps
+		// describing the revision that was rolled back, and an install with
+		// auto-push on would commit a revert of the shared branch on its next run.
+		$rebaselined = $this->registry->rebaseline_after_rollback( $repo_id );
+
 		Puck_Audit_Logger::log(
 			$repo_id,
 			Puck_Audit_Logger::ACTION_ROLLBACK,
@@ -461,8 +466,9 @@ class Puck_Rest_API {
 
 		return new WP_REST_Response(
 			array(
-				'success' => true,
-				'message' => 'Rollback completed successfully.',
+				'success'  => true,
+				'message'  => 'Rollback completed successfully.',
+				'baseline' => $rebaselined ? 'refreshed' : 'unchanged',
 			),
 			200
 		);

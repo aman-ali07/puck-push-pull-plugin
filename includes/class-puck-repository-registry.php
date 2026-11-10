@@ -411,21 +411,21 @@ class Puck_Repository_Registry {
 	 * @param string             $id    Repository ID.
 	 * @param string             $sha   Revision the tree was deployed from.
 	 * @param array<int, string> $paths Package paths, when the caller knows them.
-	 * @return void
+	 * @return bool True when a baseline was written.
 	 */
 	public function refresh_manifest( $id, $sha, array $paths = array() ) {
 		if ( null === $this->scanner ) {
-			return;
+			return false;
 		}
 
 		$repo = $this->get( $id );
 		if ( ! $repo ) {
-			return;
+			return false;
 		}
 
 		$dir = $this->get_entity_path( $repo );
 		if ( ! is_dir( $dir ) ) {
-			return;
+			return false;
 		}
 
 		$tree = $this->scanner->scan_directory( $dir );
@@ -451,10 +451,95 @@ class Puck_Repository_Registry {
 		}
 
 		if ( empty( $tree ) ) {
-			return;
+			return false;
 		}
 
-		$this->scanner->save_manifest( $id, (string) $sha, $tree );
+		if ( ! $this->scanner->save_manifest( $id, (string) $sha, $tree ) ) {
+			// A write failure leaves the previous baseline in place while the tree on
+			// disk has already moved. The deploy itself succeeded, so this must not
+			// fail it — but the next push would then re-commit the deployed tree, and
+			// silence here is exactly how that becomes invisible.
+			Puck_Audit_Logger::log(
+				$id,
+				Puck_Audit_Logger::ACTION_PULL,
+				Puck_Audit_Logger::STATUS_FAILED,
+				'Manifest baseline could not be written; the next push may re-commit the tree that is already on disk.'
+			);
+
+			return false;
+		}
+
+		return true;
+	}
+
+	/**
+	 * Re-baselines local state after a snapshot has been restored over the entity.
+	 *
+	 * A rollback puts the pre-deploy tree back on disk while the baseline still
+	 * describes the revision that was just removed. Nothing else repairs that:
+	 * the next push classifies the restored tree as local changes, and with
+	 * `auto_push` enabled the schedule would commit a revert of the shared
+	 * branch unattended.
+	 *
+	 * The restored tree is recorded against the revision its own `.gitcommit`
+	 * stamp names, because that stamp travels inside the snapshot. A snapshot
+	 * taken before the plugin ever stamped a deploy carries none, in which case
+	 * the tree is still recorded so disk and baseline agree, and the record keeps
+	 * the revision it had.
+	 *
+	 * Files that were local-only when the snapshot was taken are adopted by this
+	 * scan. That is deliberate — a rollback is not a push — and the audit row
+	 * says so, because the operator has to re-check the diff before pushing them.
+	 *
+	 * @param string $id Repository ID.
+	 * @return bool True when the baseline was written.
+	 */
+	public function rebaseline_after_rollback( $id ) {
+		$repo = $this->get( $id );
+		if ( ! $repo ) {
+			return false;
+		}
+
+		$stamped = $this->read_commit_stamp( $this->get_entity_path( $repo ) );
+		$sha     = '' !== $stamped ? $stamped : ( isset( $repo['last_deployed_sha'] ) ? (string) $repo['last_deployed_sha'] : '' );
+
+		$written = $this->refresh_manifest( $id, $sha );
+
+		if ( $written && '' !== $stamped ) {
+			$this->record_revisions( $id, array( 'deployed' => $stamped ) );
+		}
+
+		Puck_Audit_Logger::log(
+			$id,
+			Puck_Audit_Logger::ACTION_ROLLBACK,
+			$written ? Puck_Audit_Logger::STATUS_SUCCESS : Puck_Audit_Logger::STATUS_FAILED,
+			$written
+				? ( '' !== $stamped
+					? sprintf( 'Manifest re-baselined to the restored snapshot at %s; local-only files in that snapshot are treated as synced.', substr( $stamped, 0, 8 ) )
+					: 'Manifest re-baselined to the restored tree; the snapshot carried no .gitcommit stamp.' )
+				: 'Rollback restored the snapshot but the manifest baseline could not be written.'
+		);
+
+		return $written;
+	}
+
+	/**
+	 * Reads the `.gitcommit` revision stamp from an entity directory.
+	 *
+	 * @param string $dir Absolute entity directory.
+	 * @return string Revision, or '' when the stamp is absent or empty.
+	 */
+	private function read_commit_stamp( $dir ) {
+		$stamp = trailingslashit( (string) $dir ) . '.gitcommit';
+
+		if ( ! file_exists( $stamp ) ) {
+			return '';
+		}
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- reads a local stamp file; wp_remote_get() is for remote URLs only.
+		$sha = trim( (string) file_get_contents( $stamp ) );
+
+		return $sha;
 	}
 
 	/**

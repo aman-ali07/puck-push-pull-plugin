@@ -68,13 +68,16 @@ class Puck_Deploy_Queue {
 	const STATUS_SKIPPED = 'skipped';
 
 	/**
-	 * How many times a contended job may be re-queued before giving up.
+	 * How long a contended job may keep retrying before it is failed, in seconds.
 	 *
-	 * Contention is not a failure — another deploy holds the lock — so it must
-	 * not consume the job's one chance. The cap exists so a lock that is never
-	 * released cannot spin forever.
+	 * Contention is not a failure — another deploy or a push holds the lock — so
+	 * it must not consume the job's one chance. The budget is wall-clock, not a
+	 * fixed attempt count: a slow network push holds the per-repository lock for
+	 * as long as it takes, and an attempt cap turns that into "gave up waiting"
+	 * while the operation it was waiting for is still succeeding. The cap is
+	 * nonetheless bounded, so a lock that is never released cannot retry forever.
 	 */
-	const MAX_ATTEMPTS = 5;
+	const RETRY_BUDGET = 1800;
 
 	/**
 	 * Delay before retrying a contended job, in seconds.
@@ -129,7 +132,9 @@ class Puck_Deploy_Queue {
 	 * @param string $repo_id Repository ID.
 	 * @param string $sha     Target revision the provider reported.
 	 * @param string $source  Where the request came from ('webhook').
-	 * @return array|WP_Error Job record, or an error when the repository is unknown.
+	 * @return array|WP_Error Job record; `puck_repo_not_found` when the repository
+	 *                        is unknown, `puck_deploy_already_current` when the
+	 *                        revision is already installed.
 	 */
 	public function enqueue( $repo_id, $sha, $source = 'webhook' ) {
 		$repo_id = sanitize_key( $repo_id );
@@ -215,7 +220,11 @@ class Puck_Deploy_Queue {
 		$jobs[ $repo_id ]['updated_at'] = $jobs[ $repo_id ]['started_at'];
 		$this->save( $jobs );
 
-		$result = $this->upgrader->upgrade( $repo['slug'], $repo['type'] );
+		$result = $this->upgrader->upgrade(
+			$repo['slug'],
+			$repo['type'],
+			isset( $jobs[ $repo_id ]['target_sha'] ) ? (string) $jobs[ $repo_id ]['target_sha'] : ''
+		);
 
 		// Re-read: the upgrade may have written other repository records.
 		$jobs = $this->all();
@@ -223,7 +232,7 @@ class Puck_Deploy_Queue {
 		if ( is_wp_error( $result ) && 'puck_operation_locked' === $result->get_error_code() ) {
 			$jobs[ $repo_id ]['attempts'] = (int) $jobs[ $repo_id ]['attempts'] + 1;
 
-			if ( $jobs[ $repo_id ]['attempts'] >= self::MAX_ATTEMPTS ) {
+			if ( ! $this->within_retry_budget( $jobs[ $repo_id ] ) ) {
 				$jobs[ $repo_id ]['status'] = self::STATUS_FAILED;
 				$jobs[ $repo_id ]['error']  = __( 'Gave up waiting for another operation on this repository to finish.', 'puck-push-pull' );
 			} else {
@@ -269,7 +278,30 @@ class Puck_Deploy_Queue {
 		$sha     = (string) $sha;
 		$current = ! empty( $repo['last_deployed_sha'] ) ? (string) $repo['last_deployed_sha'] : ( ! empty( $repo['last_commit_sha'] ) ? (string) $repo['last_commit_sha'] : '' );
 
+		// A delivery with no revision, or a record that has never recorded one, is
+		// deployed: the suppression can only be proven against a known revision.
 		return '' === $sha || '' === $current || $sha !== $current;
+	}
+
+	/**
+	 * Whether a contended job still has time left to retry.
+	 *
+	 * @param array $job Job record.
+	 * @return bool True while the job is inside its retry budget.
+	 */
+	protected function within_retry_budget( array $job ) {
+		$queued = isset( $job['queued_at'] ) ? strtotime( (string) $job['queued_at'] . ' UTC' ) : false;
+		// `current_time( 'mysql', true )` is the same clock the job was stamped with;
+		// reading it back keeps the two sides of the comparison in one time zone.
+		$now = strtotime( current_time( 'mysql', true ) . ' UTC' );
+
+		if ( false === $queued || false === $now ) {
+			// A record without a readable timestamp cannot be reasoned about. Give it
+			// one more run instead of failing a deploy that was never attempted.
+			return 1 === (int) $job['attempts'];
+		}
+
+		return ( $now - $queued ) < self::RETRY_BUDGET;
 	}
 
 	/**

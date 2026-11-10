@@ -53,6 +53,20 @@ final class DeployQueueTest extends TestCase {
 	 */
 	private $upgrade_calls = 0;
 
+	/**
+	 * Revisions the queue passed to the upgrader.
+	 *
+	 * @var array<int, string>
+	 */
+	private $target_shas = array();
+
+	/**
+	 * Current GMT timestamp returned by current_time( 'timestamp', true ).
+	 *
+	 * @var int
+	 */
+	public $now_ts = 0;
+
 	protected function setUp(): void {
 		parent::setUp();
 
@@ -65,6 +79,8 @@ final class DeployQueueTest extends TestCase {
 		);
 		$this->upgrade_result = true;
 		$this->upgrade_calls  = 0;
+		$this->target_shas    = array();
+		$this->now_ts         = (int) strtotime( '2026-11-09 12:00:00 UTC' );
 
 		Functions\when( 'get_option' )->alias(
 			function ( $name, $default = false ) {
@@ -94,7 +110,15 @@ final class DeployQueueTest extends TestCase {
 		Functions\when( 'sanitize_key' )->returnArg();
 		Functions\when( 'sanitize_text_field' )->returnArg();
 		Functions\when( 'sanitize_textarea_field' )->returnArg();
-		Functions\when( 'current_time' )->justReturn( '2026-11-09 12:00:00' );
+		Functions\when( 'current_time' )->alias(
+			function ( $type = 'mysql', $gmt = 0 ) {
+				if ( 'timestamp' === $type ) {
+					return $this->now_ts;
+				}
+
+				return gmdate( 'Y-m-d H:i:s', $this->now_ts );
+			}
+		);
 		Functions\when( 'get_current_user_id' )->justReturn( 0 );
 	}
 
@@ -126,8 +150,8 @@ final class DeployQueueTest extends TestCase {
 				$this->test = $test;
 			}
 
-			public function upgrade( $slug, $type = 'plugin' ) {
-				return $this->test->record_upgrade( $slug, $type );
+			public function upgrade( $slug, $type = 'plugin', $target_sha = '' ) {
+				return $this->test->record_upgrade( $slug, $type, $target_sha );
 			}
 		};
 
@@ -146,12 +170,15 @@ final class DeployQueueTest extends TestCase {
 	/**
 	 * Exposes the upgrader double.
 	 *
-	 * @param string $slug Slug.
-	 * @param string $type Entity type.
+	 * @param string $slug       Slug.
+	 * @param string $type       Entity type.
+	 * @param string $target_sha Revision the delivery named.
 	 * @return mixed
 	 */
-	public function record_upgrade( $slug, $type ) {
+	public function record_upgrade( $slug, $type, $target_sha = '' ) {
 		++$this->upgrade_calls;
+		$this->target_shas[] = (string) $target_sha;
+
 		return $this->upgrade_result;
 	}
 
@@ -218,14 +245,58 @@ final class DeployQueueTest extends TestCase {
 		$queue = $this->queue();
 		$queue->enqueue( 'theme-demo-theme', 'sha111', 'webhook' );
 
-		for ( $i = 0; $i < \Puck_Deploy_Queue::MAX_ATTEMPTS; $i++ ) {
+		// Retries are bounded by wall-clock time, not by an attempt count: a slow
+		// push can hold the lock for longer than any fixed number of intervals.
+		while ( $this->now_ts - (int) strtotime( '2026-11-09 12:00:00 UTC' ) < \Puck_Deploy_Queue::RETRY_BUDGET ) {
 			$queue->handle_run( 'theme-demo-theme' );
+			$this->now_ts += \Puck_Deploy_Queue::RETRY_DELAY;
 		}
+
+		$queue->handle_run( 'theme-demo-theme' );
 
 		$job = $queue->get( 'theme-demo-theme' );
 
 		$this->assertSame( \Puck_Deploy_Queue::STATUS_FAILED, $job['status'], 'Retrying forever would hide a stuck lock.' );
 		$this->assertStringContainsString( 'Gave up', $job['error'] );
+	}
+
+	/**
+	 * A long contention window must outlast the old five-attempt cap.
+	 *
+	 * The lock is held by whatever is running, not by the queue: five retries at
+	 * one minute each turned a slow-but-healthy push into a "failed" deploy.
+	 */
+	public function test_a_long_contention_window_keeps_retrying(): void {
+		$this->upgrade_result = new \WP_Error( 'puck_operation_locked', 'Another sync operation is already running.' );
+
+		$queue = $this->queue();
+		$queue->enqueue( 'theme-demo-theme', 'sha111', 'webhook' );
+
+		for ( $i = 0; $i < 20; $i++ ) {
+			$queue->handle_run( 'theme-demo-theme' );
+			$this->now_ts += \Puck_Deploy_Queue::RETRY_DELAY;
+		}
+
+		$job = $queue->get( 'theme-demo-theme' );
+
+		$this->assertSame( \Puck_Deploy_Queue::STATUS_PENDING, $job['status'], 'Twenty minutes of contention is still inside the budget.' );
+		$this->assertSame( 20, $job['attempts'], 'Attempts are recorded for visibility, not used as the cap.' );
+	}
+
+	/**
+	 * The worker must deploy the revision its delivery named.
+	 *
+	 * `remote_head_sha` is written by the webhook controller, which does not hold
+	 * the deploy lock: a delivery arriving mid-deploy can move it. Stamping the
+	 * registry field would then record a revision that was never installed and
+	 * suppress the deploy that is actually needed.
+	 */
+	public function test_the_worker_deploys_the_revision_its_delivery_named(): void {
+		$queue = $this->queue();
+		$queue->enqueue( 'theme-demo-theme', 'sha111', 'webhook' );
+		$queue->handle_run( 'theme-demo-theme' );
+
+		$this->assertSame( array( 'sha111' ), $this->target_shas );
 	}
 
 	public function test_enqueue_refuses_a_revision_already_on_disk(): void {

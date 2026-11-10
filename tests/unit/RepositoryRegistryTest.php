@@ -877,6 +877,189 @@ final class RepositoryRegistryTest extends TestCase {
 	}
 
 	/**
+	 * A rollback must leave the baseline describing the tree it restored.
+	 *
+	 * Otherwise the next scheduled push sees the restored files as local changes
+	 * and commits a revert of the branch the operator just rolled back from
+	 * (ISSUE-31).
+	 */
+	public function test_rollback_rebaselines_the_restored_tree(): void {
+		$dir = sys_get_temp_dir() . '/puck-rollback-' . bin2hex( random_bytes( 4 ) );
+		mkdir( $dir );
+		file_put_contents( $dir . '/.gitcommit', "snapsha\n" );
+
+		$scanner = new class() extends \Puck_Manifest_Scanner {
+			/**
+			 * Recorded save_manifest() calls.
+			 *
+			 * @var array<int, array>
+			 */
+			public $saved = array();
+
+			/**
+			 * @param string $root_dir Entity directory.
+			 * @return array<string, string>
+			 */
+			public function scan_directory( $root_dir ) {
+				return array( 'style.css' => 'hash-1' );
+			}
+
+			/**
+			 * @param string $repo_id    Repository ID.
+			 * @param string $commit_sha Revision.
+			 * @param array  $files_map  Scanned tree.
+			 * @return bool
+			 */
+			public function save_manifest( $repo_id, $commit_sha, array $files_map ) {
+				$this->saved[] = array( $repo_id, $commit_sha, $files_map );
+
+				return true;
+			}
+		};
+
+		Functions\when( 'get_option' )->justReturn(
+			array(
+				'theme-demo' => array(
+					'id'                => 'theme-demo',
+					'type'              => 'theme',
+					'slug'              => 'demo',
+					'last_deployed_sha' => 'rolledbackfrom',
+				),
+			)
+		);
+
+		$saved_options = array();
+		Functions\when( 'update_option' )->alias(
+			function ( $name, $value ) use ( &$saved_options ) {
+				$saved_options[ $name ] = $value;
+
+				return true;
+			}
+		);
+
+		$written = $this->registry_in( $dir, $scanner )->rebaseline_after_rollback( 'theme-demo' );
+
+		unlink( $dir . '/.gitcommit' );
+		rmdir( $dir );
+
+		$this->assertTrue( $written );
+		$this->assertSame(
+			array( array( 'theme-demo', 'snapsha', array( 'style.css' => 'hash-1' ) ) ),
+			$scanner->saved,
+			'The restored tree must become the baseline, stamped with the revision its own snapshot carries.'
+		);
+		$this->assertSame(
+			'snapsha',
+			$saved_options['puck_repositories']['theme-demo']['last_deployed_sha'],
+			'The record must name the revision that is back on disk.'
+		);
+	}
+
+	/**
+	 * A snapshot taken before the plugin ever stamped a deploy carries no revision.
+	 *
+	 * The tree still has to be recorded, or the baseline stays on the revision
+	 * that was rolled back; the record keeps the revision it had rather than
+	 * inventing one.
+	 */
+	public function test_rollback_without_a_stamp_still_records_the_restored_tree(): void {
+		$dir = sys_get_temp_dir() . '/puck-rollback-' . bin2hex( random_bytes( 4 ) );
+		mkdir( $dir );
+
+		$scanner = new class() extends \Puck_Manifest_Scanner {
+			/**
+			 * Recorded save_manifest() calls.
+			 *
+			 * @var array<int, array>
+			 */
+			public $saved = array();
+
+			/**
+			 * @param string $root_dir Entity directory.
+			 * @return array<string, string>
+			 */
+			public function scan_directory( $root_dir ) {
+				return array( 'style.css' => 'hash-1' );
+			}
+
+			/**
+			 * @param string $repo_id    Repository ID.
+			 * @param string $commit_sha Revision.
+			 * @param array  $files_map  Scanned tree.
+			 * @return bool
+			 */
+			public function save_manifest( $repo_id, $commit_sha, array $files_map ) {
+				$this->saved[] = array( $repo_id, $commit_sha, $files_map );
+
+				return true;
+			}
+		};
+
+		Functions\when( 'get_option' )->justReturn(
+			array(
+				'theme-demo' => array(
+					'id'                => 'theme-demo',
+					'type'              => 'theme',
+					'slug'              => 'demo',
+					'last_deployed_sha' => 'rolledbackfrom',
+				),
+			)
+		);
+		Functions\expect( 'update_option' )->never();
+
+		$written = $this->registry_in( $dir, $scanner )->rebaseline_after_rollback( 'theme-demo' );
+
+		rmdir( $dir );
+
+		$this->assertTrue( $written );
+		$this->assertSame( array( array( 'theme-demo', 'rolledbackfrom', array( 'style.css' => 'hash-1' ) ) ), $scanner->saved );
+	}
+
+	/**
+	 * A database that refuses the write must not look like a refreshed baseline.
+	 */
+	public function test_refresh_manifest_reports_a_failed_write(): void {
+		$dir = sys_get_temp_dir() . '/puck-refresh-' . bin2hex( random_bytes( 4 ) );
+		mkdir( $dir );
+
+		$scanner = new class() extends \Puck_Manifest_Scanner {
+			/**
+			 * @param string $root_dir Entity directory.
+			 * @return array<string, string>
+			 */
+			public function scan_directory( $root_dir ) {
+				return array( 'style.css' => 'hash-1' );
+			}
+
+			/**
+			 * @param string $repo_id    Repository ID.
+			 * @param string $commit_sha Revision.
+			 * @param array  $files_map  Scanned tree.
+			 * @return bool
+			 */
+			public function save_manifest( $repo_id, $commit_sha, array $files_map ) {
+				return false;
+			}
+		};
+
+		Functions\when( 'get_option' )->justReturn(
+			array(
+				'theme-demo' => array(
+					'id'   => 'theme-demo',
+					'type' => 'theme',
+					'slug' => 'demo',
+				),
+			)
+		);
+
+		$written = $this->registry_in( $dir, $scanner )->refresh_manifest( 'theme-demo', 'sha999' );
+
+		rmdir( $dir );
+
+		$this->assertFalse( $written, 'A failed write leaves the previous baseline in place and must say so.' );
+	}
+
+	/**
 	 * Builds a registry whose entity path and scanner are controlled by the test.
 	 *
 	 * @param string $dir     Entity directory.

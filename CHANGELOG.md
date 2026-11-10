@@ -40,6 +40,10 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 
 - **A push from this install no longer redeploys itself.** The provider webhook for a commit this install just pushed used to queue a full backup + archive reinstall of the revision already on disk. `Puck_Deploy_Queue::needs_deploy()` now compares the target against `last_deployed_sha` (falling back to `last_commit_sha` for legacy records): the webhook answers `200 {queued:false, reason:"already_current"}`, and a job that reaches the worker after another path installed its revision ends as `skipped` instead of reinstalling. The comparison is one predicate used by both entry points.
 - **A deploy now re-baselines the manifest.** `Puck_Repository_Registry::refresh_manifest()` records the deployed tree after a successful install, narrowed to the file list the staged package contained (captured at `upgrader_source_selection`, relative to the staged root, so provider wrapper folders make no difference). Previously only a push wrote a baseline, so the first push after an inbound deploy reported the entire deployed tree as local changes and committed it back. The narrowing keeps a local-only file that predates the deploy visible as a change instead of adopting it as synced; a package list that matches nothing on disk falls back to the full scan and writes an audit row. It refuses to write an empty tree.
+- **A manual rollback now re-baselines the manifest (ISSUE-31).** `POST /admin/rollback` and `wp puck rollback` restore the snapshot, then record the restored tree as the baseline against the revision the snapshot's own `.gitcommit` stamp names. Previously the baseline kept describing the revision that was rolled back, so with `auto_push` enabled the next scheduled run classified the rollback as local changes and would have committed a revert of the shared branch. Files that were local-only when the snapshot was taken are adopted by this scan — a rollback is not a push — and the audit row says so.
+- **A failed manifest write after a deploy is no longer silent (ISSUE-32).** `refresh_manifest()` returns whether the baseline was written and logs a failed audit row when `save_manifest()` fails, instead of reporting a successful deploy whose baseline silently describes the previous tree.
+- **A queued deploy records the revision its delivery named (ISSUE-33).** The worker passes the job's `target_sha` into `upgrade()`; the registry's `remote_head_sha` — written by the webhook controller without the deploy lock — is no longer trusted for the stamp or the baseline. A delivery arriving mid-deploy can therefore no longer leave `last_deployed_sha` naming a revision that was never installed and suppress the deploy that is actually needed.
+- **A contended deploy retries on a wall-clock budget (ISSUE-35).** The queue retries a locked repository every 60 s for up to 30 minutes instead of five attempts, so a slow push or deploy that legitimately holds the lock no longer turns a queued deploy into "Gave up waiting" / `failed`.
 - **Every scheduled event is cleared on deactivation and uninstall.** `puck_cron_auto_push` was added after the deactivator's list was written, and uninstall only cleared the deploy worker, so recurring events survived with no callback.
 - **Version mismatch (ISSUE-02):** plugin header and `PUCK_VERSION` both `1.1.0`.
 - **Large-file push (ISSUE-03):** `execute_push()` returns `WP_Error( 'puck_file_too_large' )` with the offending paths before reading file contents.
@@ -136,7 +140,7 @@ pinned where the failure was behavioral:
 - `composer lint` (`tools/lint.php`) reports all 77 PHP files outside `vendor/` as syntax-clean.
 - Plugin boot smoke test executed with WordPress-function stubs: **7 providers registered**, `PUCK_VERSION=1.1.0`, `PUCK_DB_VERSION=1.1.1`, `Puck_Archive_Sanitizer` loaded.
 - Archive sanitizer exercised with real ZIPs: valid archive → `true`; `../../evil.php` → `puck_zip_unsafe_entry`; missing file → `puck_zip_missing`; `..`, absolute, Windows-drive, and null-byte paths rejected; `a/./b` and normal paths accepted.
-- **Unit suite executed clean:** 206 tests, 0 failures / 594 assertions (PHP 8.3.6). `composer cs` reports 0 errors / 0 warnings and `composer analyse` reports 0 errors. `composer` is not on `PATH` in that environment; the equivalent direct `vendor/bin/` invocations are documented in `AGENTS.md` §9.
+- **Unit suite executed clean:** 211 tests, 0 failures / 603 assertions (PHP 8.3.6). `composer cs` reports 0 errors / 0 warnings and `composer analyse` reports 0 errors. `composer` is not on `PATH` in that environment; the equivalent direct `vendor/bin/` invocations are documented in `AGENTS.md` §9.
 
 ### Known gaps still open in this release
 
@@ -153,22 +157,9 @@ current, verified state rather than the original draft.
   "verified against the real service" for them.
 - Concurrency is proven for N processes on one host under one database, not for
   multi-host contention against a shared database.
-- **Manual rollback does not re-baseline the manifest.** `POST /admin/rollback` and
-  `wp puck rollback` restore the snapshot and write an audit row, but leave the manifest
-  and revision state describing the revision that was rolled back. With `auto_push`
-  enabled, the next cron run sees the restored tree as local changes and would commit a
-  revert of the shared branch. Keep `auto_push` off on repositories you may need to roll
-  back until the rollback path is re-baselined.
-- **A failed manifest write after a deploy is not surfaced.** `refresh_manifest()` ignores
-  `save_manifest()`'s return value, so a database write failure leaves the previous
-  baseline in place while the deploy is still reported as successful.
-- **The already-current check trusts a registry field.** `needs_deploy()` compares against
-  `last_deployed_sha`, which a webhook delivery arriving mid-deploy can move. The window is
-  narrow (one repository, one concurrent delivery) and a later delivery for a new revision
-  still deploys.
-- **Auto-push widens the push lock window.** The cron handler hashes the tree once for the
-  diff and again inside the push, so a slow push can outlast the deploy queue's retry
-  budget (5 attempts × 60 s) and a queued deploy can be reported as failed without running.
+- **Auto-push hashes the tracked tree twice per run.** The cron handler scans for the
+  change count that goes into the commit message, then the push scans again under the
+  lock. The retry budget is wall-clock, so this costs time rather than failed jobs.
 
 ---
 

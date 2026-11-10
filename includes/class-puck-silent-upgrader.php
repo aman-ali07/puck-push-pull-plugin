@@ -113,11 +113,12 @@ class Puck_Silent_Upgrader {
 	/**
 	 * Executes silent headless upgrade of a theme or plugin.
 	 *
-	 * @param string $slug Entity directory slug.
-	 * @param string $type 'theme' or 'plugin'.
+	 * @param string $slug       Entity directory slug.
+	 * @param string $type       'theme' or 'plugin'.
+	 * @param string $target_sha Revision this deploy targets, when the caller knows it.
 	 * @return true|WP_Error
 	 */
-	public function upgrade( $slug, $type = 'theme' ) {
+	public function upgrade( $slug, $type = 'theme', $target_sha = '' ) {
 		$this->validate_downloads = true;
 		$this->staged_type        = $type;
 		$this->staged_error       = null;
@@ -126,7 +127,7 @@ class Puck_Silent_Upgrader {
 		add_filter( 'upgrader_source_selection', array( $this, 'validate_staged_source' ), 10, 4 );
 
 		try {
-			return $this->run_upgrade( $slug, $type );
+			return $this->run_upgrade( $slug, $type, sanitize_text_field( (string) $target_sha ) );
 		} finally {
 			remove_filter( 'upgrader_pre_download', array( $this, 'validate_downloaded_package' ), 10 );
 			remove_filter( 'upgrader_source_selection', array( $this, 'validate_staged_source' ), 10 );
@@ -250,11 +251,12 @@ class Puck_Silent_Upgrader {
 	/**
 	 * Runs the upgrade after download validation has been enabled.
 	 *
-	 * @param string $slug Entity directory slug.
-	 * @param string $type 'theme' or 'plugin'.
+	 * @param string $slug       Entity directory slug.
+	 * @param string $type       'theme' or 'plugin'.
+	 * @param string $target_sha Revision this deploy targets, when the caller knows it.
 	 * @return true|WP_Error
 	 */
-	protected function run_upgrade( $slug, $type ) {
+	protected function run_upgrade( $slug, $type, $target_sha = '' ) {
 		require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
 		require_once ABSPATH . 'wp-admin/includes/file.php';
 
@@ -301,7 +303,7 @@ class Puck_Silent_Upgrader {
 		}
 
 		try {
-			return $this->deploy_locked( $repo, $type );
+			return $this->deploy_locked( $repo, $type, $target_sha );
 		} finally {
 			Puck_Operation_Lock::release( $repo['id'], $lock );
 		}
@@ -310,11 +312,12 @@ class Puck_Silent_Upgrader {
 	/**
 	 * Runs the deployment while the target lock is held.
 	 *
-	 * @param array  $repo Repository record.
-	 * @param string $type 'theme' or 'plugin'.
+	 * @param array  $repo       Repository record.
+	 * @param string $type       'theme' or 'plugin'.
+	 * @param string $target_sha Revision this deploy targets, when the caller knows it.
 	 * @return true|WP_Error
 	 */
-	protected function deploy_locked( array $repo, $type ) {
+	protected function deploy_locked( array $repo, $type, $target_sha = '' ) {
 		$slug = $repo['slug'];
 
 		// 1. Create pre-upgrade snapshot backup. Deployments fail closed: without
@@ -399,11 +402,14 @@ class Puck_Silent_Upgrader {
 			return $health;
 		}
 
-		// 3. Record the revision that is now on disk. A deploy installs whatever the
-		// update transient offered, which is the remote branch head — not the SHA
-		// this install last pushed. Legacy records have no `remote_head_sha`, so
-		// they fall back to the conflated field to keep behaviour unchanged.
-		$deployed_sha = ! empty( $repo['remote_head_sha'] ) ? $repo['remote_head_sha'] : ( ! empty( $repo['last_commit_sha'] ) ? $repo['last_commit_sha'] : '' );
+		// 3. Record the revision that is now on disk. A queued deploy knows the
+		// revision its delivery named, and that is the fact to write: the registry's
+		// `remote_head_sha` can be moved by a delivery arriving while this one is
+		// still running, which would leave the record naming a revision that was
+		// never installed. A manual deploy has no target of its own and falls back
+		// to the remote head; legacy records have no `remote_head_sha` at all, so
+		// they keep using the conflated field.
+		$deployed_sha = '' !== $target_sha ? $target_sha : ( ! empty( $repo['remote_head_sha'] ) ? $repo['remote_head_sha'] : ( ! empty( $repo['last_commit_sha'] ) ? $repo['last_commit_sha'] : '' ) );
 
 		$dir = $this->registry->get_entity_path( $repo );
 		if ( '' !== $deployed_sha && is_dir( $dir ) ) {

@@ -328,7 +328,7 @@ Current results, all executed locally:
 | Suite | Result |
 |---|---|
 | Lint | 77 PHP files, 0 syntax errors |
-| Unit | **206 tests / 594 assertions** |
+| Unit | **211 tests / 603 assertions** |
 | PHPCS | 0 errors, 0 warnings |
 | PHPStan level 5 | 0 errors |
 | E2E (PHP 8.2 / MariaDB) | **7 passed / 0 failed** — 47 checks |
