@@ -192,6 +192,14 @@ stays comparable and is never read as a pass.
 
 ### Self-hosted lanes
 
+**Host requirement for the GitLab lane:** `gitlab/gitlab-ce:19.4.5-ce.0` wants
+several GB of RAM and several minutes of first-boot reconfiguration. On a
+workstation with ~3 GB free it never finished reconfiguring and never answered on
+`localhost:8093` — the run aborts at "GitLab never answered". That is a host
+limit, not a plugin result, and it must not be read as a pass or as a failure.
+Stop any other heavy stacks first, or run this lane on a machine with the memory
+to spare.
+
 Two drivers can be verified end to end without a hosted account, because the
 software itself can run locally. Each script provisions a throwaway user, token
 and private repository, runs `provider-live.php` against it, and deletes the

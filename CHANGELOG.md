@@ -59,6 +59,12 @@ test left in place.
   WordPress 6.0.3.
 - The distributable zip was installed into a clean `wordpress:php8.2`,
   activated, created all three tables, and answered `wp puck status`.
+- Live provider lanes re-run after the fixes: GitHub **20/20 twice** plus
+  **22/22** with `PUCK_LIVE_FILES=150` (the batched push chained across commits
+  on a real provider), Gitea **20/20**, Codeberg **11/11** and Bitbucket
+  **11/11** read-only, all 0 failures. GitLab CE could not boot on this host
+  (~3 GB free is not enough for `gitlab/gitlab-ce`), and Azure/AWS need
+  credentials — recorded as not-executed in `TESTING.md` rather than inferred.
 - Both fixes were mutation-tested: reverting the guard or the status change makes
   the corresponding test fail.
 
