@@ -27,6 +27,8 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 
 - **Version mismatch (ISSUE-02):** plugin header and `PUCK_VERSION` both `1.1.0`.
 - **Large-file push (ISSUE-03):** `execute_push()` returns `WP_Error( 'puck_file_too_large' )` with the offending paths before reading file contents.
+- **Composer dependencies are no longer dropped from pushes (ISSUE-27):** `vendor/` was in the built-in ignore list beside `node_modules`, so a plugin that ships Composer dependencies was committed without its autoloader and deployed as an entity that could not load — while the push reported success. `vendor/` is now included; `node_modules` is still excluded. The built-in exclusions and the supported `.gitignore` subset are documented in the `readme.txt` FAQ.
+- **A push can no longer empty the repository (ISSUE-28):** a renamed or removed theme/plugin folder scanned as an empty tree, so every path in the stored manifest became a deletion and the commit removed every tracked file. `execute_push()` now returns `puck_dir_not_found` when the directory is missing and `puck_push_would_empty_repository` when the scan is empty against a non-empty manifest. Force Push overrides divergence, not data loss.
 - **Duplicate targets (ISSUE-06):** `Puck_Repository_Registry::save()` returns `WP_Error( 'puck_duplicate_target' )` when another record maps to the same `type` + `slug`.
 - **Fail-closed deployment (ISSUE-09):** backup failure aborts with `WP_Error( 'puck_backup_failed' )` and writes a `failed` audit row.
 - **Archive traversal (ISSUE-10):** provider ZIPs are validated before WordPress extracts them.

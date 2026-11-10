@@ -244,6 +244,21 @@ Records of significant, non-obvious architectural or design choices made during 
 
 ---
 
+## ADR-20 — `vendor/` is part of the pushed tree; exclusions must be visible
+
+**Status:** Accepted
+**Context:** The scanner carried a built-in ignore list that included `vendor/` alongside `node_modules`, `.git`, and editor junk. For `node_modules` that is correct: it is a build-time artefact no WordPress install loads. For `vendor/` it is not. Puck's premise is that the repository is the source of truth for the theme or plugin, and a PHP plugin that ships Composer dependencies cannot run without `vendor/autoload.php`. Omitting `vendor/` from the commit therefore produced a repository that a later pull/deploy installs *without* the autoloader — the deploy succeeds, the entity then fatals. Nothing in the UI reported that files had been skipped, so the operator had no way to notice before the site broke.
+**Decision:** `vendor/` is no longer in `$default_ignores`. `node_modules` remains. Operators who deliberately keep dependencies out of their repository express that in their own `.gitignore`, where the rule is explicit, visible, and reversible. The built-in exclusions and the supported `.gitignore` subset are documented in the `readme.txt` FAQ, which closes TASK-23.
+**Rationale:** An ignore rule that hides a runtime dependency is indistinguishable from data loss: the push reports success, and the damage surfaces later on a different screen. Defaults should only exclude what is never needed at runtime. Where the right answer depends on the project's packaging strategy, the operator decides — visibly.
+**Consequences:**
+- Repositories for plugins that commit `vendor/` now push correctly; repositories that do not ignore it keep working (the directory simply does not exist).
+- A plugin whose developer ships a built zip without `vendor/` and expects Puck to mirror that must add `vendor/` to `.gitignore`; the FAQ says so.
+- Large `vendor/` trees increase push payload size. That is the same cost Git itself pays, and the existing 15 MB per-file refusal still applies.
+- `.gitignore` support stays a documented subset: root file only, per-component and full-path globs, no `!` negation. `readme.txt` now states exactly that instead of leaving it to `DECISIONS.md`.
+**Observed in:** `includes/class-puck-manifest-scanner.php`, `tests/unit/ManifestScannerTest.php`, `readme.txt`.
+
+---
+
 ## How to write a new ADR
 
 1. Pick the next sequential ID (ADR-13+).

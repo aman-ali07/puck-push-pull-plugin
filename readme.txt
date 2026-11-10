@@ -82,6 +82,21 @@ Only the Git provider you configure. There is no telemetry, no license server, a
 
 Yes. Use the Gitea / Forgejo driver for those, or point the GitHub, GitLab, or Gitea driver at your instance's API URL under the provider-specific settings.
 
+= Which files are included in a push? =
+
+Every file inside the theme or plugin directory, except the built-in exclusions and anything matched by the root `.gitignore`. The built-in exclusions are `.git`, `.svn`, `.hg`, `node_modules`, `.DS_Store`, `Thumbs.db`, `*.log`, `*.tmp`, and the plugin's own state files (`.gitcommit`, `.gitsync-manifest.json`, `.puck-manifest.json`).
+
+`vendor/` **is** included. A plugin that ships Composer dependencies needs its autoloader in the repository, and leaving it out would deploy an entity that cannot load. If you keep dependencies out of your repository, add `vendor/` to your own `.gitignore` — that exclusion is then explicit and visible rather than applied on your behalf.
+
+= How much of the `.gitignore` syntax is supported? =
+
+A documented subset, not the full Gitignore specification:
+
+* Only the `.gitignore` in the root of the scanned theme or plugin directory is read. Nested `.gitignore` files and `.git/info/exclude` are not.
+* Blank lines and lines starting with `#` are ignored.
+* Every other line is treated as a glob and matched against each path component **and** against the full relative path, so both `node_modules` and `*.log` behave as expected. A trailing `/` is ignored.
+* Negation (`!pattern`) is **not** supported. A line beginning with `!` is matched as a literal glob rather than as a negation, so it un-excludes nothing: a file you meant to re-include stays excluded. Remove the earlier rule instead.
+
 == Changelog ==
 
 = 1.1.0 =

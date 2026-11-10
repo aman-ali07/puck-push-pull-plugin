@@ -37,6 +37,13 @@ class Puck_Manifest_Scanner {
 	/**
 	 * Default directory and file ignore patterns.
 	 *
+	 * `node_modules` is a build-time artefact that no WordPress install needs at
+	 * runtime, but `vendor/` deliberately is *not* listed: a plugin or theme that
+	 * ships Composer dependencies requires its autoloader in the repository, and
+	 * silently omitting it produces a repository that deploys a broken entity.
+	 * Operators who keep dependencies out of the repository can say so in their
+	 * own `.gitignore`, where the exclusion is explicit and visible.
+	 *
 	 * @var array
 	 */
 	protected $default_ignores = array(
@@ -44,7 +51,6 @@ class Puck_Manifest_Scanner {
 		'.svn',
 		'.hg',
 		'node_modules',
-		'vendor',
 		'.DS_Store',
 		'Thumbs.db',
 		'.gitcommit',

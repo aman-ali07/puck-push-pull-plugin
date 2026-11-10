@@ -100,6 +100,33 @@ final class ManifestScannerTest extends TestCase {
 		$this->assertFalse( $scanner->is_ignored( 'includes/class-puck-plugin.php', array( 'node_modules' ) ) );
 	}
 
+	/**
+	 * A WordPress plugin that ships Composer dependencies needs `vendor/` in the
+	 * remote repository. Omitting it produces a repository that cannot be
+	 * deployed: the deployed plugin fatals on the missing autoloader.
+	 */
+	public function test_scan_directory_includes_composer_vendor_directory(): void {
+		mkdir( $this->tmp_dir . '/vendor/composer', 0777, true );
+		file_put_contents( $this->tmp_dir . '/vendor/autoload.php', '<?php' );
+		file_put_contents( $this->tmp_dir . '/vendor/composer/ClassLoader.php', '<?php' );
+
+		$tree = ( new \Puck_Manifest_Scanner() )->scan_directory( $this->tmp_dir );
+
+		$this->assertArrayHasKey( 'vendor/autoload.php', $tree );
+		$this->assertArrayHasKey( 'vendor/composer/ClassLoader.php', $tree );
+	}
+
+	public function test_scan_directory_still_ignores_node_modules(): void {
+		mkdir( $this->tmp_dir . '/node_modules/pkg', 0777, true );
+		file_put_contents( $this->tmp_dir . '/node_modules/pkg/index.js', 'x' );
+		file_put_contents( $this->tmp_dir . '/keep.php', 'x' );
+
+		$tree = ( new \Puck_Manifest_Scanner() )->scan_directory( $this->tmp_dir );
+
+		$this->assertArrayNotHasKey( 'node_modules/pkg/index.js', $tree );
+		$this->assertArrayHasKey( 'keep.php', $tree );
+	}
+
 	private function remove_dir( string $dir ): void {
 		if ( ! is_dir( $dir ) ) {
 			return;

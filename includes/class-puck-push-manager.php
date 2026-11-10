@@ -143,6 +143,18 @@ class Puck_Push_Manager {
 
 		$dir = $this->registry->get_entity_path( $repo );
 
+		// A missing directory scans as an empty tree, so every path in the stored
+		// manifest would be classified "deleted" and the commit would empty the
+		// remote repository. Fail closed here: get_diff() guards its own scan, but
+		// the CLI and REST surfaces call this method directly, and a renamed or
+		// removed theme/plugin folder is an ordinary accident.
+		if ( ! is_dir( $dir ) ) {
+			return new WP_Error(
+				'puck_dir_not_found',
+				'Target directory does not exist, so a push would delete every tracked file. Aborted.'
+			);
+		}
+
 		// 1. Check for remote divergence unless force is specified.
 		//
 		// Divergence compares what the provider reports as the branch head against
@@ -166,6 +178,17 @@ class Puck_Push_Manager {
 		$current_tree  = $this->scanner->scan_directory( $dir );
 		$baseline_tree = $this->scanner->get_manifest( $repo_id );
 		$delta         = $this->scanner->calculate_delta( $current_tree, $baseline_tree );
+
+		// Deleting every tracked file is not a routine push: it is what an empty or
+		// unreadable entity looks like. Refuse it rather than emptying the remote
+		// repository, which no automated path can undo. $force covers divergence,
+		// not data loss, so it deliberately does not bypass this.
+		if ( empty( $current_tree ) && ! empty( $baseline_tree ) ) {
+			return new WP_Error(
+				'puck_push_would_empty_repository',
+				'Refusing to push: the entity directory contains no files, so the commit would delete every tracked file. Restore the files, or empty the repository at the provider.'
+			);
+		}
 
 		if ( 0 === $delta['total_changes'] ) {
 			return new WP_Error( 'puck_no_changes', 'No local file changes detected to commit.' );
