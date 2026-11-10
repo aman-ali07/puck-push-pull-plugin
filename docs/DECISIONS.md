@@ -24,7 +24,7 @@ Records of significant, non-obvious architectural or design choices made during 
 **Decision:** `Puck_Secret_Vault::derive_key()` computes HMAC-SHA256 of `AUTH_KEY . SECURE_AUTH_KEY . LOGGED_IN_KEY` keyed by `LOGGED_IN_SALT`; encryption uses AES-256-GCM with a 12-byte IV and 16-byte tag, envelope `GCM:<base64(iv||tag||ct)>`; an AES-256-CBC + Encrypt-then-MAC fallback (`CBC:<base64(iv||mac||ct)>`) is used when GCM is unavailable.
 **Rationale:** GCM is AEAD (authenticated encryption); derivation from WP salts ties the vault to the install without extra secrets.
 **Consequences:**
-- Rotating WP salts silently breaks decryption (`decrypt()` returns `''`) — a documented salt-rotation recovery gap (KNOWN_ISSUES).
+- Rotating WP salts makes every stored token undecryptable (`decrypt()` returns `''`). Recovery is explicit and batched: the Settings tab lists the affected records and re-encrypts re-entered tokens under the new key, re-verifying each connection in the same pass (KNOWN_ISSUES #17, `SECURITY.md` §2).
 - Legacy plaintext values are still readable (`decrypt()` passes them through) — a deprecation path to retire.
 - `Puck_Secret_Vault::mask()` provides `ghp_****ab12`-style redaction for all display/logging paths.
 - Secrets never leave the plugin as plaintext: never returned by REST, never in `wp_localize_script`, always masked in audit payload keys matching `token|secret|password|key`.

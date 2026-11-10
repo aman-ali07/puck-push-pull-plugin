@@ -196,6 +196,17 @@ class Puck_Rest_API {
 				'permission_callback' => array( $this, 'check_admin_permission' ),
 			)
 		);
+
+		// Salt-rotation recovery: re-encrypt supplied tokens and re-verify them.
+		register_rest_route(
+			$namespace,
+			'/rotate-tokens',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'api_rotate_tokens' ),
+				'permission_callback' => array( $this, 'check_admin_permission' ),
+			)
+		);
 	}
 
 	/**
@@ -506,5 +517,150 @@ class Puck_Rest_API {
 
 		$deleted = $this->registry->delete( $repo_id );
 		return new WP_REST_Response( array( 'success' => $deleted ), 200 );
+	}
+
+	/**
+	 * Re-encrypts supplied tokens and re-verifies each repository, in one pass.
+	 *
+	 * Rotating the WordPress salts makes every stored token undecryptable — the
+	 * ciphertext survives, the key no longer matches it — so recovery needs the
+	 * plaintext from the operator. This endpoint accepts one token per repository
+	 * ID so a multi-repository install recovers in a single submission instead of
+	 * one form per record, then immediately tests each connection: a token that
+	 * decrypts but is rejected by the provider is a dead credential, and the
+	 * operator should learn that here rather than from a failed push later.
+	 *
+	 * The plaintext is never echoed back. A token that fails verification is
+	 * still stored, because it decrypted: discarding it would send the operator
+	 * back to the same "no token" state with no record of what was tried.
+	 *
+	 * @param WP_REST_Request $request REST request with a tokens map (id => token).
+	 * @return WP_REST_Response
+	 */
+	public function api_rotate_tokens( WP_REST_Request $request ) {
+		$params = $request->get_json_params();
+		$tokens = isset( $params['tokens'] ) && is_array( $params['tokens'] ) ? $params['tokens'] : array();
+
+		if ( empty( $tokens ) ) {
+			return new WP_REST_Response(
+				array(
+					'success' => false,
+					'message' => 'No tokens were submitted.',
+				),
+				400
+			);
+		}
+
+		$results = array();
+
+		foreach ( $tokens as $raw_id => $raw_token ) {
+			$repo_id = sanitize_key( $raw_id );
+			$repo    = $this->registry->get( $repo_id );
+
+			if ( ! $repo ) {
+				$results[] = array(
+					'id'      => $repo_id,
+					'saved'   => false,
+					'success' => false,
+					'message' => 'Repository not found.',
+				);
+				continue;
+			}
+
+			$token = is_string( $raw_token ) ? trim( $raw_token ) : '';
+
+			if ( '' === $token ) {
+				$results[] = array(
+					'id'      => $repo_id,
+					'slug'    => isset( $repo['slug'] ) ? $repo['slug'] : '',
+					'saved'   => false,
+					'success' => false,
+					'message' => 'No token supplied for this repository.',
+				);
+				continue;
+			}
+
+			$repo['token'] = $token;
+			$saved         = $this->registry->save( $repo );
+
+			if ( is_wp_error( $saved ) ) {
+				$results[] = array(
+					'id'      => $repo_id,
+					'slug'    => isset( $repo['slug'] ) ? $repo['slug'] : '',
+					'saved'   => false,
+					'success' => false,
+					'message' => $saved->get_error_message(),
+				);
+				continue;
+			}
+
+			if ( ! $saved ) {
+				$results[] = array(
+					'id'      => $repo_id,
+					'slug'    => isset( $repo['slug'] ) ? $repo['slug'] : '',
+					'saved'   => false,
+					'success' => false,
+					'message' => 'Could not save the token.',
+				);
+				continue;
+			}
+
+			$verification = $this->reverify_repository( $repo, $token );
+
+			$results[] = array(
+				'id'      => $repo_id,
+				'slug'    => isset( $repo['slug'] ) ? $repo['slug'] : '',
+				'saved'   => true,
+				'success' => $verification['success'],
+				'message' => $verification['message'],
+			);
+
+			Puck_Audit_Logger::log(
+				$repo_id,
+				Puck_Audit_Logger::ACTION_TEST,
+				$verification['success'] ? Puck_Audit_Logger::STATUS_SUCCESS : Puck_Audit_Logger::STATUS_FAILED,
+				'token re-encrypted after a salt rotation; ' . $verification['message']
+			);
+		}
+
+		return new WP_REST_Response(
+			array(
+				'success' => true,
+				'results' => $results,
+			),
+			200
+		);
+	}
+
+	/**
+	 * Tests a stored repository's connection with a freshly supplied token.
+	 *
+	 * @param array  $repo  Repository record.
+	 * @param string $token Plaintext token, not yet read back from the registry.
+	 * @return array{success: bool, message: string}
+	 */
+	private function reverify_repository( array $repo, $token ) {
+		$provider = puck_push_pull()->get_provider( isset( $repo['provider'] ) ? $repo['provider'] : 'github' );
+
+		if ( ! $provider ) {
+			return array(
+				'success' => false,
+				'message' => 'Provider not recognized.',
+			);
+		}
+
+		$result = $provider->test_connection(
+			array(
+				'owner'     => isset( $repo['owner'] ) ? $repo['owner'] : '',
+				'repo_name' => isset( $repo['repo_name'] ) ? $repo['repo_name'] : '',
+				'token'     => $token,
+				'metadata'  => isset( $repo['metadata'] ) && is_array( $repo['metadata'] ) ? $repo['metadata'] : array(),
+			)
+		);
+
+		return array(
+			'success' => ! empty( $result['success'] ),
+			'message' => isset( $result['message'] ) ? (string) $result['message'] : '',
+		);
 	}
 }

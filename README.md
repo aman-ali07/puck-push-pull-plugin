@@ -181,6 +181,7 @@ All admin routes live under `wp-json/puck/v1/` and require `manage_options` plus
 | `/admin/purge-cache` | POST | Clear update transients |
 | `/admin/save-repo` | POST | Create or update a repository record |
 | `/admin/delete-repo` | POST | Remove a repository record |
+| `/admin/rotate-tokens` | POST | Re-encrypt supplied tokens after a salt rotation and re-verify each connection |
 | `/admin/jobs` | GET | Inspect the background deploy queue |
 
 Auto-deploy deliveries arrive at `wp-json/puck/v1/webhook/<repo_id>` with provider-specific
@@ -314,8 +315,8 @@ Current results, all executed locally:
 
 | Suite | Result |
 |---|---|
-| Lint | 76 PHP files, 0 syntax errors |
-| Unit | **178 tests / 521 assertions** |
+| Lint | 77 PHP files, 0 syntax errors |
+| Unit | **185 tests / 545 assertions** |
 | PHPCS | 0 errors, 0 warnings |
 | PHPStan level 5 | 0 errors |
 | E2E (PHP 8.2 / MariaDB) | **7 passed / 0 failed** — 47 checks |

@@ -66,7 +66,7 @@ Automated deploys cannot display WordPress's FTP/SSH credential form, so the fil
 
 = I rotated my WordPress salts and my tokens stopped working =
 
-Stored tokens are encrypted with a key derived from the salts in `wp-config.php`. Rotating them makes previously stored tokens undecryptable. Re-enter the token for each repository after a rotation. Keep this in mind when migrating a site between hosts.
+Stored tokens are encrypted with a key derived from the salts in `wp-config.php`. Rotating them makes previously stored tokens undecryptable — the ciphertext survives, the key no longer matches it. Open **Puck Push & Pull &rarr; Settings**: the **Salt Rotation Recovery** card lists exactly the repositories affected and accepts a new token for each. One submission re-encrypts them under the current key and tests every connection. A token whose plaintext you no longer know must be regenerated at the provider. Keep this in mind when migrating a site between hosts.
 
 = Which PHP versions are supported? =
 

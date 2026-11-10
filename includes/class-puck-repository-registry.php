@@ -307,6 +307,36 @@ class Puck_Repository_Registry {
 	}
 
 	/**
+	 * Returns the repositories whose stored token can no longer be opened.
+	 *
+	 * A payload that will not decrypt is not the same state as no payload: the
+	 * ciphertext is intact and the key no longer matches it, which is what
+	 * rotating the WordPress salts does. Only these records need the operator to
+	 * supply the plaintext again, so listing the rest would ask for tokens that
+	 * are already stored and working.
+	 *
+	 * Unlike `get_decrypted_token()`, this does not write an audit entry: it is
+	 * called while rendering the recovery form, and a page view is not an event.
+	 *
+	 * @return array<string, array> Repositories keyed by ID.
+	 */
+	public function get_repositories_needing_token() {
+		$needing = array();
+
+		foreach ( $this->get_all() as $id => $repo ) {
+			if ( empty( $repo['encrypted_token'] ) ) {
+				continue;
+			}
+
+			if ( '' === Puck_Secret_Vault::decrypt( (string) $repo['encrypted_token'] ) ) {
+				$needing[ $id ] = $repo;
+			}
+		}
+
+		return $needing;
+	}
+
+	/**
 	 * Gets the decrypted authentication token for a repository.
 	 *
 	 * @param array|string $repo Repository array or ID.

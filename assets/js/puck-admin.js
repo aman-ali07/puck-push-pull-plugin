@@ -120,6 +120,13 @@
 				self.saveRepositoryForm();
 			});
 
+			// Salt-rotation recovery: re-encrypt every token entered in the
+			// settings card and re-verify each connection in the same pass.
+			$('#puck-rotate-form').on('submit', function(e) {
+				e.preventDefault();
+				self.rotateTokens();
+			});
+
 			// Delete Repository Action
 			$('.puck-action-delete').on('click', function(e) {
 				e.preventDefault();
@@ -371,6 +378,74 @@
 				error: function(xhr) {
 					var msg = (xhr.responseJSON && xhr.responseJSON.error) ? xhr.responseJSON.error : 'Save failed';
 					alert('Error: ' + msg);
+				}
+			});
+		},
+
+		rotateTokens: function() {
+			var tokens = {};
+			var filled = 0;
+
+			$('.puck-rotate-token').each(function() {
+				var value = $.trim($(this).val());
+				if (!value) {
+					return;
+				}
+				tokens[$(this).data('repo-id')] = value;
+				filled++;
+			});
+
+			var feedback = $('#puck-rotate-feedback');
+
+			if (!filled) {
+				feedback.text(puckData.strings.rotateNone).show();
+				return;
+			}
+
+			var btn = $('#puck-rotate-form button[type="submit"]');
+			btn.prop('disabled', true).text(puckData.strings.rotating);
+			feedback.hide().empty();
+
+			$.ajax({
+				url: puckData.restUrl + '/rotate-tokens',
+				method: 'POST',
+				beforeSend: function(xhr) {
+					xhr.setRequestHeader('X-WP-Nonce', puckData.nonce);
+				},
+				contentType: 'application/json',
+				data: JSON.stringify({ tokens: tokens }),
+				success: function(res) {
+					var list = $('<ul>');
+
+					(res.results || []).forEach(function(result) {
+						// .text() escapes, so the provider's message is inserted
+						// as text rather than markup.
+						var label = result.slug || result.id;
+
+						// A saved token that the provider rejected is a
+						// different failure from a token that could not be
+						// stored, and both differ from "no token supplied".
+						var outcome = result.success
+							? puckData.strings.rotateVerified
+							: (result.saved ? puckData.strings.rotateRejected : puckData.strings.rotateNotSaved);
+
+						list.append(
+							$('<li>').append(
+								$('<strong>').text(label + ': '),
+								document.createTextNode(outcome + ' ' + (result.message || ''))
+							)
+						);
+					});
+
+					feedback.empty().append(list).show();
+					$('.puck-rotate-token').val('');
+				},
+				error: function(xhr) {
+					var msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : puckData.strings.rotateFailed;
+					feedback.text(msg).show();
+				},
+				complete: function() {
+					btn.prop('disabled', false).text(puckData.strings.rotateAction);
 				}
 			});
 		},

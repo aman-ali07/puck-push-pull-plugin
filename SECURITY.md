@@ -84,11 +84,27 @@ that looks like a revoked token.
 4. If `wp puck test` still reports an authentication failure after step 2, the
    token itself is stale at the provider — regenerate it there and repeat.
 
-**What this does not do:** there is no "rotate and re-verify" button that
-re-encrypts every repository in one action, and no way to recover a token whose
-plaintext was never recorded elsewhere. A token that cannot be decrypted and is
-not known to the operator must be regenerated at the provider. Tracked as
-TASK-62.
+**One pass for the whole install:** the Settings tab also carries a **Salt
+Rotation Recovery** card. It lists exactly the repositories whose stored token
+no longer decrypts — an empty token is "not configured yet", not "broken", and a
+token that still decrypts is not listed — and accepts a new token for each of
+them. One submission re-encrypts every supplied token under the current key and
+immediately tests each connection, so step 2 and step 3 above collapse into a
+single action. The per-repository result distinguishes three outcomes:
+
+| Result | Meaning |
+|---|---|
+| stored and verified | The new key encrypted it and the provider accepted it. |
+| stored, but rejected | The token decrypted; the provider refused it. It is **kept** — regenerate it at the provider and re-enter it. |
+| could not be stored | `save()` failed. The previous ciphertext is untouched. |
+
+The plaintext never travels back to the browser and is never written to the
+audit log; each row is recorded as a `test` action with its outcome.
+
+**What this does not do:** no action can recover a token whose plaintext was
+never recorded elsewhere. A token that cannot be decrypted and is not known to
+the operator must be regenerated at the provider. Salt rotation also cannot be
+undone from inside WordPress — the old key is gone with the old salts.
 
 ---
 

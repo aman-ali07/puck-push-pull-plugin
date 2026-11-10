@@ -22,6 +22,7 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 - **Provider contract test suite** (`tests/unit/ProviderContractTest.php`, 39 cases): pins driver identity and ID uniqueness, webhook payload normalisation for all seven registered drivers, and constant-time webhook signature verification, for every shipped provider.
 - **Cross-platform contributor tooling:** Composer scripts (`composer lint`, `test`, `cs`, `analyse`), `tools/lint.php` (shell-free `php -l` runner), committed `composer.lock`, LF enforcement via `.gitattributes`, `.phpcs.xml.dist`, `phpstan.neon`, and a GitHub Actions matrix (Ubuntu/Windows × PHP 8.1–8.3, plus a PHP 7.4 syntax job and a gating quality job).
 - **Open-source project files:** `LICENSE` (GPLv2) and `CONTRIBUTING.md`.
+- **Salt-rotation recovery in one pass (TASK-62):** `Puck_Repository_Registry::get_repositories_needing_token()` identifies the records whose ciphertext no longer opens under the current key (an empty token is "not configured", not "broken"). The Settings tab lists them, and `puck/v1/admin/rotate-tokens` re-encrypts every supplied token and re-verifies each connection in a single submission. The plaintext is never echoed back; a token the provider rejects is still stored and reported per repository. `SECURITY.md` §2 documents the action beside the manual procedure.
 
 ### Fixed
 
@@ -157,7 +158,7 @@ current, verified state rather than the original draft.
 - **Native UI integration:** overlay cards on `themes.php` / `plugins.php`, dashboard widget, and "View version details" modal content.
 - **Encryption at rest:** AES-256-GCM (GCM → AES-256-CBC + Encrypt-then-MAC fallback) vault for tokens and webhook secrets, keyed from WordPress salts.
 - **Webhook auto-deploy:** `puck/v1/webhook/<repo_id>` with HMAC-SHA256 signature verification per provider; branch filtering; silent signature-based acceptance of events.
-- **REST API:** namespace `puck/v1/admin` — test-connection, diff, push, pull, rollback, purge-cache, save-repo, delete-repo; all behind `manage_options` + nonces.
+- **REST API:** namespace `puck/v1/admin` — test-connection, diff, push, pull, rollback, purge-cache, save-repo, delete-repo, rotate-tokens; all behind `manage_options` + nonces.
 - **WP-CLI suite:** `wp puck status | pull | diff | push | test | rollback | logs`; exit code 1 on failure; credentials redacted from output.
 - **Observability:** `wp_{prefix}puck_logs` audit table, `wp_{prefix}puck_manifests` baselines, 30-day audit retention policy.
 - **Environment support:** WordPress 6.0+, PHP 7.4+, GPLv2 or later; `PUCK_DISABLE_SSL_VERIFY` constant for self-hosted providers.

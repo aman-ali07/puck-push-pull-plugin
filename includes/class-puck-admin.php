@@ -388,6 +388,13 @@ class Puck_Admin {
 						'deploying'       => __( 'Deploying update...', 'puck-push-pull' ),
 						'pushing'         => __( 'Pushing to remote...', 'puck-push-pull' ),
 						'checking'        => __( 'Checking updates...', 'puck-push-pull' ),
+						'rotateAction'    => __( 'Re-encrypt and re-verify', 'puck-push-pull' ),
+						'rotating'        => __( 'Re-encrypting and verifying...', 'puck-push-pull' ),
+						'rotateNone'      => __( 'Enter a token for at least one repository.', 'puck-push-pull' ),
+						'rotateVerified'  => __( 'token stored and the connection verified.', 'puck-push-pull' ),
+						'rotateRejected'  => __( 'token stored, but the provider rejected it:', 'puck-push-pull' ),
+						'rotateNotSaved'  => __( 'token could not be stored:', 'puck-push-pull' ),
+						'rotateFailed'    => __( 'The recovery request failed.', 'puck-push-pull' ),
 					),
 				)
 			);
@@ -937,6 +944,8 @@ class Puck_Admin {
 							</div>
 						</div>
 					</div>
+
+					<?php $this->render_rotation_card(); ?>
 				</div>
 			<?php endif; ?>
 		</div>
@@ -1105,6 +1114,75 @@ class Puck_Admin {
 					</div>
 				</form>
 			</div>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Renders the salt-rotation recovery card on the settings tab.
+	 *
+	 * The vault key is derived from the WordPress salts. Rotate them and every
+	 * stored token stops decrypting: the ciphertext is intact, the key no longer
+	 * matches it. Recovery needs the plaintext again, which only the operator
+	 * has, so the card asks for the tokens once for the whole install and the
+	 * endpoint re-encrypts and re-verifies them in the same pass.
+	 *
+	 * Rendered server-side rather than fetched, so the operator sees which
+	 * repositories are affected without triggering an action first.
+	 *
+	 * @return void
+	 */
+	public function render_rotation_card() {
+		$needing_token = $this->registry->get_repositories_needing_token();
+		?>
+		<div class="puck-card" style="margin-top:24px;">
+			<h2><?php esc_html_e( 'Salt Rotation Recovery', 'puck-push-pull' ); ?></h2>
+
+			<?php if ( empty( $needing_token ) ) : ?>
+				<p class="puck-hint">
+					<?php esc_html_e( 'Every stored token decrypts with the current salts. Nothing to recover.', 'puck-push-pull' ); ?>
+				</p>
+			<?php else : ?>
+				<p>
+					<?php esc_html_e( 'These repositories have a stored token that the current salts cannot decrypt, which happens when AUTH_KEY, SECURE_AUTH_KEY, LOGGED_IN_KEY or LOGGED_IN_SALT in wp-config.php has changed. Re-enter each token below: it is encrypted with the current key and tested against the provider in one pass. Only the plaintext you have is recoverable — a token you no longer know must be regenerated at the provider.', 'puck-push-pull' ); ?>
+				</p>
+
+				<form id="puck-rotate-form">
+					<?php foreach ( $needing_token as $repo_id => $repo ) : ?>
+						<div class="puck-field-group">
+							<label for="puck_rotate_<?php echo esc_attr( $repo_id ); ?>">
+								<?php
+								printf(
+									/* translators: 1: repository slug, 2: provider name. */
+									esc_html__( '%1$s (%2$s)', 'puck-push-pull' ),
+									esc_html( isset( $repo['slug'] ) ? $repo['slug'] : $repo_id ),
+									esc_html( isset( $repo['provider'] ) ? $repo['provider'] : 'github' )
+								);
+								?>
+							</label>
+							<div class="puck-input-group">
+								<div class="puck-prefix-box">
+									<span class="dashicons dashicons-lock"></span>
+								</div>
+								<input
+									type="password"
+									id="puck_rotate_<?php echo esc_attr( $repo_id ); ?>"
+									class="puck-input puck-rotate-token"
+									data-repo-id="<?php echo esc_attr( $repo_id ); ?>"
+									placeholder="<?php esc_attr_e( 'ghp_... or glpat-...', 'puck-push-pull' ); ?>"
+									autocomplete="off"
+								/>
+							</div>
+						</div>
+					<?php endforeach; ?>
+
+					<button type="submit" class="puck-btn puck-btn-primary">
+						<?php esc_html_e( 'Re-encrypt and re-verify', 'puck-push-pull' ); ?>
+					</button>
+				</form>
+			<?php endif; ?>
+
+			<div id="puck-rotate-feedback" style="display:none; margin-top:16px;"></div>
 		</div>
 		<?php
 	}

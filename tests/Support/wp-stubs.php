@@ -188,6 +188,52 @@ if ( ! class_exists( 'WP_REST_Request' ) ) {
 	}
 }
 
+if ( ! class_exists( 'WP_REST_Response' ) ) {
+	/**
+	 * Minimal REST response double: the data and the status code, which is all
+	 * a unit test can observe about a controller's answer.
+	 */
+	class WP_REST_Response {
+
+		/**
+		 * Response payload.
+		 *
+		 * @var mixed
+		 */
+		private $data;
+
+		/**
+		 * HTTP status.
+		 *
+		 * @var int
+		 */
+		private $status;
+
+		/**
+		 * @param mixed $data   Response payload.
+		 * @param int   $status HTTP status.
+		 */
+		public function __construct( $data = null, $status = 200 ) {
+			$this->data   = $data;
+			$this->status = $status;
+		}
+
+		/**
+		 * @return mixed
+		 */
+		public function get_data() {
+			return $this->data;
+		}
+
+		/**
+		 * @return int
+		 */
+		public function get_status() {
+			return $this->status;
+		}
+	}
+}
+
 if ( ! class_exists( 'Puck_Test_Cli_Halt' ) ) {
 	/**
 	 * Thrown by the WP_CLI::halt() double so a test can observe the exit code
