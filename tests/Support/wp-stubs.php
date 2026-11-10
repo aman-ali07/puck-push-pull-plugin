@@ -357,4 +357,21 @@ if ( ! function_exists( 'puck_test_normalize_path' ) ) {
 
 		return $path;
 	}
+
+	/**
+	 * Mirrors the directory-stripping part of WordPress's `sanitize_file_name()`.
+	 *
+	 * Core starts from `wp_basename()`, so a name carrying directory components
+	 * (`../../etc`) keeps only its final segment. Stubbing this as `returnArg()`
+	 * would let a traversal assertion pass or fail for the wrong reason, because
+	 * the class under test calls `basename()` a second time.
+	 *
+	 * @param string $filename File name to sanitize.
+	 * @return string
+	 */
+	function puck_test_sanitize_file_name( $filename ) {
+		$filename = str_replace( '\\', '/', (string) $filename );
+
+		return basename( $filename );
+	}
 }

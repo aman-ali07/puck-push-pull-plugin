@@ -6,6 +6,64 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 
 ---
 
+## [Unreleased] — post-1.1.1 ship review
+
+**Runtime version constant:** `PUCK_VERSION` = `1.1.1` (no bump yet — releasing
+this needs a version decision, since `v1.1.1` is already tagged)
+
+Both defects were found by re-reading the push and deploy failure paths during
+the ship review, reproduced with a failing unit test first, and fixed with the
+test left in place.
+
+### Fixed
+
+- **An unreadable file was pushed to the provider as a zero-byte blob
+  (ISSUE-38).** The scanner records a file it cannot hash as `HASH_ERROR`, which
+  the delta reads as a modification. The payload builder checked only
+  `file_exists()` and used `file_get_contents()` without verifying it returned a
+  string, so `false` reached the driver and `base64_encode( false )` produced
+  `''` — committing an empty blob over a file the user never edited, then
+  reporting success and recording `HASH_ERROR` as the new baseline. The push now
+  aborts with `puck_file_unreadable` naming the paths, before any request is
+  sent, mirroring the existing oversized-file and empty-tree guards.
+- **The fatal-error rollback guard logged `success` whenever it *attempted* a
+  restore (ISSUE-39).** A failed restore — missing or corrupt snapshot,
+  unwritable target — still produced an audit row saying the site had been
+  recovered, on the one path where the log is the only evidence. The restore's
+  return value is now read: success only on `true`, otherwise `failed` with the
+  reason and the snapshot path to restore by hand. The same function matched the
+  failing file against a bare slug substring, so `my-plugin` claimed crashes in
+  `my-plugin-extra`; it now matches on a `/slug/` path boundary. The decision was
+  split out of the shutdown hook into `handle_fatal()` so it is testable at all —
+  the path previously had no coverage.
+
+### Added
+
+- `tests/unit/ShutdownRollbackGuardTest.php` — 5 cases for the rollback guard,
+  including one proving a working restore is still recorded as success.
+- `tests/unit/FolderNormalizerTest.php` — 4 cases for the
+  `upgrader_source_selection` filter, which had no coverage: unmanaged updates
+  pass through, a `puck_slug` carrying `..` cannot escape the working directory,
+  a managed theme is renamed to its registered slug, and a correctly named source
+  is not moved.
+- `puck_test_sanitize_file_name()` in `tests/Support/wp-stubs.php`, mirroring the
+  directory-stripping part of core's `sanitize_file_name()` so the traversal
+  assertion is not satisfied by an identity stub.
+
+### Verified
+
+- Unit suite **230 tests / 669 assertions**, lint **80 files**, PHPCS 0/0,
+  PHPStan level 5 clean, release gate 18/18 publishable.
+- E2E `tests/e2e/run.sh` **7 passed / 0 failed** (47 `ok` checks) on WordPress /
+  PHP 8.2, and `tests/e2e/legacy.sh` **3 passed / 0 failed** on PHP 7.4.32 /
+  WordPress 6.0.3.
+- The distributable zip was installed into a clean `wordpress:php8.2`,
+  activated, created all three tables, and answered `wp puck status`.
+- Both fixes were mutation-tested: reverting the guard or the status change makes
+  the corresponding test fail.
+
+---
+
 ## [1.1.1] — 2026-11-10
 
 **Runtime version constant:** `PUCK_VERSION` = `1.1.1`

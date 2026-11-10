@@ -339,6 +339,60 @@ final class PushManagerTest extends TestCase {
 	}
 
 	/**
+	 * A file the scanner can see but cannot read must abort the push.
+	 *
+	 * The scanner records an unreadable file as `HASH_ERROR`, which differs from
+	 * its previous hash and so classifies it as a modification. Step 4 then read
+	 * every payload file with `file_get_contents()` and never checked the return
+	 * value: `false` was handed to the driver, `base64_encode(false)` produced an
+	 * empty string, and the provider committed a zero-byte blob over a file the
+	 * user never edited. The scanner cannot be the only guard, because the delta
+	 * is what decides which paths are read.
+	 */
+	public function test_an_unreadable_file_aborts_the_push_instead_of_being_sent_empty(): void {
+		$readable   = $this->tmp_dir . '/readable.php';
+		$unreadable = $this->tmp_dir . '/unreadable.php';
+
+		file_put_contents( $readable, "<?php // readable\n" );
+		file_put_contents( $unreadable, "<?php // unreadable\n" );
+		chmod( $unreadable, 0000 );
+
+		// Running as root defeats the permission bit, so the assertion would pass
+		// without exercising the guard. Skip rather than report a false green.
+		if ( false !== @file_get_contents( $unreadable ) ) {
+			chmod( $unreadable, 0644 );
+			$this->markTestSkipped( 'Unreadable files cannot be simulated as this user (running as root?).' );
+		}
+
+		$provider = new FakeProvider();
+		$this->use_provider( $provider );
+
+		\Puck_Plugin::instance();
+
+		$push   = new \Puck_Push_Manager( $this->registry_for( $this->tmp_dir ), new \Puck_Manifest_Scanner() );
+
+		// The scan and the payload read both emit E_WARNING for this file; that is
+		// the condition under test, not a defect to assert on.
+		set_error_handler( static function () {
+			return true;
+		}, E_WARNING );
+
+		try {
+			$result = $push->execute_push( 'theme-demo', 'Push with an unreadable file', 'main', true );
+		} finally {
+			restore_error_handler();
+			chmod( $unreadable, 0644 );
+		}
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'puck_file_unreadable', $result->get_error_code() );
+		$this->assertContains( 'unreadable.php', $result->get_error_data()['files'] );
+
+		$this->assertCount( 0, $provider->pushes, 'Nothing may reach the provider when a payload file cannot be read.' );
+		$this->assertSame( 'failed', $this->wpdb->inserts[0]['data']['status'] );
+	}
+
+	/**
 	 * Registry double factory.
 	 *
 	 * @param string                                                 $dir        Directory the fake repository is mapped to.

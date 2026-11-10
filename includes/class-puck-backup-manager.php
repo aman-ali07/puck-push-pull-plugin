@@ -325,23 +325,86 @@ class Puck_Backup_Manager {
 		}
 
 		$error = error_get_last();
-		if ( ! empty( $error ) && in_array( $error['type'], array( E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR ), true ) ) {
-			// Check if error originated from the upgraded theme or plugin directory.
-			$upgrade    = self::$active_upgrade;
-			$error_file = wp_normalize_path( $error['file'] );
 
-			if ( false !== strpos( $error_file, $upgrade['slug'] ) ) {
-				// Fatal crash detected inside upgraded folder! Trigger automatic rollback.
-				$manager = new self();
-				$manager->restore_snapshot( $upgrade['backup_path'], $upgrade['source_dir'] );
-
-				Puck_Audit_Logger::log(
-					$upgrade['slug'],
-					Puck_Audit_Logger::ACTION_ROLLBACK,
-					Puck_Audit_Logger::STATUS_SUCCESS,
-					sprintf( 'Auto-rollback triggered: Fatal error in upgraded %s: %s on line %d', $upgrade['slug'], $error['message'], $error['line'] )
-				);
-			}
+		if ( is_array( $error ) ) {
+			self::handle_fatal( $error );
 		}
+	}
+
+	/**
+	 * Rolls back an armed upgrade when a fatal error came from its directory.
+	 *
+	 * Split from the shutdown hook so the decision can be exercised directly: a
+	 * test cannot install a real fatal error without ending the process, which
+	 * left this the only untested path in the deploy chain.
+	 *
+	 * The outcome is recorded as it happened. It used to log `success` whenever a
+	 * restore was *attempted*, so a failed rollback — the site still broken —
+	 * read as a recovery in the audit log, exactly when the log is the only
+	 * evidence an operator has.
+	 *
+	 * @param array{type: int, message: string, file: string, line: int} $error Fatal error from error_get_last().
+	 * @return void
+	 */
+	public static function handle_fatal( array $error ) {
+		if ( empty( self::$active_upgrade ) ) {
+			return;
+		}
+
+		$fatal_types = array( E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR );
+
+		if ( ! isset( $error['type'] ) || ! in_array( (int) $error['type'], $fatal_types, true ) ) {
+			return;
+		}
+
+		$error_file = isset( $error['file'] ) ? wp_normalize_path( (string) $error['file'] ) : '';
+		if ( '' === $error_file ) {
+			return;
+		}
+
+		// Check if the error originated inside the upgraded theme or plugin
+		// directory. Matching on `/slug/` rather than a bare `slug` substring
+		// stops `my-plugin` from claiming a crash in `my-plugin-extra` and
+		// rolling back an entity that was never running.
+		$upgrade = self::$active_upgrade;
+
+		if ( false === strpos( $error_file, '/' . $upgrade['slug'] . '/' ) ) {
+			return;
+		}
+
+		$cause = sprintf(
+			'%s on line %d',
+			isset( $error['message'] ) ? (string) $error['message'] : 'unknown fatal error',
+			isset( $error['line'] ) ? (int) $error['line'] : 0
+		);
+
+		$manager  = new self();
+		$restored = $manager->restore_snapshot( $upgrade['backup_path'], $upgrade['source_dir'] );
+
+		if ( true === $restored ) {
+			Puck_Audit_Logger::log(
+				$upgrade['slug'],
+				Puck_Audit_Logger::ACTION_ROLLBACK,
+				Puck_Audit_Logger::STATUS_SUCCESS,
+				sprintf( 'Auto-rollback completed: fatal error in upgraded %s (%s); the pre-deployment snapshot was restored.', $upgrade['slug'], $cause )
+			);
+
+			return;
+		}
+
+		$reason = is_wp_error( $restored ) ? $restored->get_error_message() : 'archive extraction failed';
+
+		Puck_Audit_Logger::log(
+			$upgrade['slug'],
+			Puck_Audit_Logger::ACTION_ROLLBACK,
+			Puck_Audit_Logger::STATUS_FAILED,
+			sprintf(
+				'Auto-rollback FAILED (%s): fatal error in upgraded %s (%s) left the broken version live. Manual restore required from %s.',
+				$reason,
+				$upgrade['slug'],
+				$cause,
+				$upgrade['backup_path']
+			)
+		);
 	}
 }

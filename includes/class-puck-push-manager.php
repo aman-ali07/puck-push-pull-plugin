@@ -326,6 +326,7 @@ class Puck_Push_Manager {
 
 		// 4. Assemble changes payload.
 		$files_payload = array();
+		$unreadable    = array();
 
 		// Add modified and added files.
 		foreach ( $to_send as $rel_path ) {
@@ -334,14 +335,40 @@ class Puck_Push_Manager {
 				continue;
 			}
 
+			// A file that exists but cannot be read must abort the push, not be
+			// sent. The scan records an unreadable file as `HASH_ERROR`, which
+			// differs from its previous hash and so arrives here classified as a
+			// modification; `file_get_contents()` then returns false,
+			// `base64_encode( false )` is '', and the driver commits a zero-byte
+			// blob over content the user never edited. The scanner cannot guard
+			// this on its own, because the delta decides which paths get read.
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- reads a local entity file; wp_remote_get() is for remote URLs only.
+			$content = is_readable( $abs_path ) ? file_get_contents( $abs_path ) : false;
+
+			if ( ! is_string( $content ) ) {
+				$unreadable[] = $rel_path;
+				continue;
+			}
+
 			$action = in_array( $rel_path, $delta['added'], true ) ? 'create' : 'update';
 
 			$files_payload[] = array(
 				'path'    => $rel_path,
-				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- reads a local entity file; wp_remote_get() is for remote URLs only.
-				'content' => file_get_contents( $abs_path ),
+				'content' => $content,
 				'action'  => $action,
 			);
+		}
+
+		if ( ! empty( $unreadable ) ) {
+			$error_message = sprintf(
+				'Cannot read %d tracked file(s), so the push was aborted instead of committing them empty: %s. Fix the permissions and push again.',
+				count( $unreadable ),
+				implode( ', ', $unreadable )
+			);
+
+			$this->record_push_failure( $repo, $repo_id, 'Push failed: ' . $error_message );
+
+			return new WP_Error( 'puck_file_unreadable', $error_message, array( 'files' => $unreadable ) );
 		}
 
 		// Add deleted files.
