@@ -300,4 +300,91 @@ final class ProviderHttpContractTest extends TestCase {
 
 		$this->assertSame( $expected, $method->invoke( $driver, $url ) );
 	}
+
+	/**
+	 * An array body must be labelled as JSON, not merely encoded as JSON.
+	 *
+	 * Gitea and Forgejo parse a request body only when it carries
+	 * `Content-Type: application/json`. Without the header the Contents API
+	 * silently created an empty file and rejected an update with "[SHA]:
+	 * Required", both of which look like success at the transport level. The
+	 * mocked transport here accepted whatever it was given, so only the live
+	 * lane in `tests/e2e/provider-live-gitea.sh` exposed it.
+	 */
+	public function test_an_array_body_is_sent_as_json_with_a_json_content_type(): void {
+		$this->stub_transport( 200, '{"sha":"abc123"}' );
+
+		$captured = array();
+		Functions\when( 'wp_remote_request' )->alias(
+			static function ( $url, $args ) use ( &$captured ) {
+				$captured = $args;
+
+				return array(
+					'response' => array( 'code' => 201 ),
+					'body'     => '{"commit":{"sha":"def456"}}',
+					'headers'  => array(),
+				);
+			}
+		);
+
+		( new \Puck_Provider_Gitea() )->push_commit(
+			$this->config( 'gitea' ),
+			array(
+				array(
+					'path'    => 'style.css',
+					'content' => 'body { }',
+					'action'  => 'create',
+				),
+			),
+			'test commit',
+			'main'
+		);
+
+		$this->assertSame( 'application/json', $captured['headers']['Content-Type'] );
+
+		$decoded = json_decode( (string) $captured['body'], true );
+		$this->assertIsArray( $decoded, 'The body must be JSON, not form-encoded.' );
+		$this->assertSame( base64_encode( 'body { }' ), $decoded['content'] );
+	}
+
+	/**
+	 * A raw multipart body must keep the Content-Type its driver built.
+	 *
+	 * The JSON label added for array bodies must not overwrite it: Bitbucket
+	 * sends a hand-built multipart/form-data body, and relabelling it as JSON
+	 * would make every Bitbucket commit unparseable.
+	 */
+	public function test_a_raw_multipart_body_keeps_its_own_content_type(): void {
+		$this->stub_transport( 200, '{"values":[{"hash":"feedface"}]}' );
+		Functions\when( 'wp_generate_password' )->justReturn( 'boundary123' );
+
+		$captured = array();
+		Functions\when( 'wp_remote_request' )->alias(
+			static function ( $url, $args ) use ( &$captured ) {
+				$captured = $args;
+
+				return array(
+					'response' => array( 'code' => 201 ),
+					'body'     => '{}',
+					'headers'  => array(),
+				);
+			}
+		);
+
+		( new \Puck_Provider_Bitbucket() )->push_commit(
+			$this->config( 'bitbucket' ),
+			array(
+				array(
+					'path'    => 'style.css',
+					'content' => 'x',
+					'action'  => 'create',
+				),
+			),
+			'msg',
+			'main'
+		);
+
+		$this->assertSame( 'multipart/form-data; boundary=boundary123', $captured['headers']['Content-Type'] );
+		$this->assertStringStartsWith( '--boundary123', (string) $captured['body'] );
+	}
 }

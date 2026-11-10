@@ -6,6 +6,48 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 
 ---
 
+## [Unreleased]
+
+**Runtime version constant:** `PUCK_VERSION` = `1.1.0` (not bumped yet — this
+section describes work landed on `release/1.1.0` after the `v1.1.0` tag).
+
+### Fixed
+
+- **Gitea, Forgejo and Codeberg pushes wrote empty files (ISSUE-36).** The shared
+  transport JSON-encoded an array body but never sent
+  `Content-Type: application/json`. Gitea parses a body only when that label is
+  present, so a create wrote a zero-byte file, an update was rejected with
+  `[SHA]: Required`, and a delete could not be applied — all while the transport
+  returned HTTP 2xx. A driver that supplies its own `Content-Type` (Bitbucket's
+  multipart body) keeps it. Found by the new live Gitea lane; pinned by two
+  `ProviderHttpContractTest` cases.
+- **A persistent auto-push failure is now in the audit log (ISSUE-34).**
+  `Puck_Push_Manager::record_push_failure()` records the reason on the repository
+  status *and* in the audit log once per distinct reason, covering every abort
+  path (missing driver, missing directory, divergence, empty-tree guard,
+  oversized files, provider rejection). The scheduler no longer writes a second,
+  differently-worded status that the dedupe would read as a new reason, so one
+  outage is one row and the first success records its end.
+- **The live harness asserted a property shared-secret webhooks do not have
+  (ISSUE-37).** Body tampering cannot be detected by GitLab, Bitbucket or Azure,
+  which authenticate the sender with a header value rather than signing the body.
+  The check now runs only for HMAC schemes and adds a missing-signature check that
+  holds for every scheme.
+
+### Added
+
+- **Live provider lanes.** `tests/e2e/provider-live-gitea.sh` and
+  `tests/e2e/provider-live-gitlab.sh` provision a disposable user, token and
+  private repository, run the full round trip (including
+  `Puck_Push_Manager::execute_push()` through the vault, scanner and manifest),
+  and clean up. `provider-live.php` gained `PUCK_LIVE_READ_ONLY`,
+  `PUCK_LIVE_FILE`, `PUCK_LIVE_PROJECT` and `PUCK_LIVE_REGION`, which is how the
+  hosted read paths for Codeberg, Bitbucket and GitLab.com are exercised without
+  an account. `tests/e2e/stack-up.sh` holds the WordPress bring-up that `run.sh`
+  and the lanes share.
+
+---
+
 ## [1.1.0] — 2026-11-10
 
 **Runtime version constant:** `PUCK_VERSION` = `1.1.0`

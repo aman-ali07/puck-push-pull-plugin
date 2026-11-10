@@ -60,6 +60,16 @@ abstract class Puck_Abstract_Provider implements Puck_Git_Provider_Interface {
 	/**
 	 * Makes an authenticated HTTP POST or PUT request.
 	 *
+	 * An array body is encoded as JSON *and labelled as JSON*. The label is not
+	 * decoration: Gitea/Forgejo (and therefore Codeberg) only parse the body when
+	 * `Content-Type: application/json` is present. Without it the Contents API
+	 * silently creates an empty file and rejects an update with "[SHA]:
+	 * Required", both of which look like a successful call at the transport
+	 * level — this was found by the live Gitea lane, not by any mocked test.
+	 *
+	 * A caller that passes its own `Content-Type` keeps it (Bitbucket sends a
+	 * hand-built multipart body), and a string body is left untouched.
+	 *
 	 * @param string       $url Target endpoint.
 	 * @param array|string $body Request body (raw JSON or array).
 	 * @param array        $headers Additional headers.
@@ -67,12 +77,20 @@ abstract class Puck_Abstract_Provider implements Puck_Git_Provider_Interface {
 	 * @return array|WP_Error
 	 */
 	protected function http_request( $url, $body, array $headers = array(), $method = 'POST' ) {
+		if ( is_array( $body ) ) {
+			$body = wp_json_encode( $body );
+
+			if ( ! isset( $headers['Content-Type'] ) && ! isset( $headers['content-type'] ) ) {
+				$headers['Content-Type'] = 'application/json';
+			}
+		}
+
 		$args = array(
 			'method'      => $method,
 			'timeout'     => self::HTTP_TIMEOUT,
 			'redirection' => 5,
 			'headers'     => array_merge( $this->get_default_headers(), $headers ),
-			'body'        => is_array( $body ) ? wp_json_encode( $body ) : $body,
+			'body'        => $body,
 			'sslverify'   => $this->should_verify_ssl( $url ),
 		);
 

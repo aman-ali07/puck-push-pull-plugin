@@ -14,61 +14,19 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
+# shellcheck source=tests/e2e/stack-up.sh
+. ./stack-up.sh
+
 PASS=0
 FAIL=0
 
 pass() { PASS=$((PASS + 1)); printf '  ok   %s\n' "$1"; }
 fail() { FAIL=$((FAIL + 1)); printf '  FAIL %s\n' "$1"; [ -n "${2:-}" ] && printf '       %s\n' "$2"; }
 
-# Runs wp-cli inside the stack through the plugin's own WordPress install.
-# `-T` avoids asking Docker for a TTY while stdout is captured by a caller, and
-# `</dev/null` stops it waiting on stdin; where GNU timeout exists it turns a
-# hang into a visible failure instead of an endless prompt (macOS has no
-# `timeout` by default, so its absence must not break the run).
-wp() {
-	if command -v timeout >/dev/null 2>&1; then
-		timeout 180 docker compose run -T --rm --no-deps cli "$@" </dev/null
-	else
-		docker compose run -T --rm --no-deps cli "$@" </dev/null
-	fi
-}
-
-cleanup() {
-	if [ "${KEEP:-0}" != "1" ]; then
-		docker compose down --volumes >/dev/null 2>&1 || true
-	fi
-}
+cleanup() { puck_stack_down; }
 trap cleanup EXIT
 
-echo "== bringing the stack up =="
-docker compose up -d db wordpress
-
-echo "== waiting for WordPress =="
-for _ in $(seq 1 60); do
-	if wp core is-installed >/dev/null 2>&1; then
-		break
-	fi
-	# Install once the database answers; the first call may race the volume.
-	if wp core install --url=http://localhost:8090 --title="Puck E2E" \
-		--admin_user=admin --admin_password=password --admin_email=e2e@example.test \
-		--skip-email >/dev/null 2>&1; then
-		break
-	fi
-	sleep 3
-done
-
-if ! wp core is-installed >/dev/null 2>&1; then
-	echo "WordPress never became installable; aborting." >&2
-	exit 1
-fi
-
-echo "== activating the plugin =="
-# Deactivate first so activation — and the dbDelta() run inside it — is always
-# exercised. Without this, a reused stack reports "already active" and the
-# activation path is silently skipped, which is the one thing this check exists
-# to prove.
-wp plugin deactivate puck-push-pull >/dev/null 2>&1 || true
-wp plugin activate puck-push-pull
+puck_stack_up || { echo "WordPress never became installable; aborting." >&2; exit 1; }
 
 echo "== schema, upgrade path, and backup guards (inside WordPress) =="
 # Runs as PHP inside the container rather than through `wp db query`, which

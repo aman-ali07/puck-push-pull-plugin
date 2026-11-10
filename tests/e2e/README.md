@@ -122,11 +122,14 @@ MariaDB cannot both win.
 
 ## What it does not prove
 
-- **Provider sync, except GitHub push.** GitHub push, commit read-back and raw
-  file reads are verified live by `provider-live.php` (see the results table
-  below). The other six drivers are covered only by contract tests with mocked
-  HTTP, and no driver has been exercised for the *deploy* half of sync against a
-  live remote.
+- **Provider sync, except the lanes in the results table below.** Push, commit
+  read-back, raw file reads, archive URLs and webhook verification are exercised
+  live for GitHub, Gitea and GitLab (full round trip) and for the read paths of
+  Codeberg, Bitbucket and GitLab.com against the hosted APIs. The remaining gaps
+  are written down rather than glossed: hosted *write* lanes for Bitbucket,
+  Azure DevOps and AWS CodeCommit need accounts this harness does not have, and
+  no driver has been exercised for the *deploy* half of sync against a live
+  remote.
 - **A real theme or plugin installation from a provider.** The deploy section
   drives the real `Plugin_Upgrader` with locally built fixture packages; it does
   not download a package from a live provider.
@@ -173,15 +176,79 @@ Record the outcome so "implemented" and "verified" stay distinguishable:
 
 | Driver | Date | WordPress / PHP | Result | Notes |
 |---|---|---|---|---|
-| GitHub | 2026-11-10 | 7.1.4 / 8.2 | **18/18 checks, run twice** | `tests/e2e/provider-live.php` against a disposable private repo. Push, read-back, archive URL, webhook HMAC, full `execute_push()` through the vault and manifest. |
-| GitLab |  |  |  |  |
-| Bitbucket |  |  |  |  |
-| Gitea |  |  |  |  |
-| Codeberg |  |  |  |  |
-| Azure DevOps |  |  |  |  |
-| AWS CodeCommit |  |  |  |  |
+| GitHub | 2026-11-10 | 7.1.4 / 8.2 | **18/18 checks, run twice** | Disposable private repo. Push, read-back, archive URL, webhook HMAC, full `execute_push()` through the vault and manifest. |
+| Gitea | 2026-11-10 | 7.1.4 / 8.2 | **20/20 checks** (19 real, 1 labelled skip) | `provider-live-gitea.sh` against `gitea/gitea:1.24` run from this compose file. Found ISSUE-36: pushes wrote empty files until the shared transport labelled its JSON body. |
+| GitLab (self-hosted CE) | 2026-11-10 | 7.1.4 / 8.2 | **20/20 checks** (18 real, 2 labelled skips) | `provider-live-gitlab.sh` against `gitlab/gitlab-ce:19.4.5-ce.0`. |
+| GitLab.com | 2026-11-10 | 7.1.4 / 8.2 | read-only: 11 checks (7 real, 4 labelled skips) | Public project `gitlab-org/gitlab`, no token. Write needs a project access token. |
+| Codeberg | 2026-11-10 | 7.1.4 / 8.2 | read-only: 11 checks (8 real, 3 labelled skips) | `https://codeberg.org/api/v1`, public `forgejo/forgejo`, no token. Write needs an account. |
+| Bitbucket | 2026-11-10 | 7.1.4 / 8.2 | read-only: 11 checks (7 real, 4 labelled skips) | `api.bitbucket.org`, public `atlassian/atlassian-connect-express`, no token. Write needs an app password. Found ISSUE-37. |
+| Azure DevOps | — | — | **not exercised** | Needs a PAT with Code read/write. No anonymous public repository could serve the per-repository API (`TF401019`), so there is no read lane either. |
+| AWS CodeCommit | — | — | **not exercised** | Needs an AWS access key and secret key: `PUCK_LIVE_OWNER` is the access key ID and `PUCK_LIVE_TOKEN` the secret. The harness already signs with SigV4 through the driver. |
 
-A blank row means **not exercised against a live API**, not "probably fine".
+A **not exercised** row means it was not run against a live API, not that it is
+probably fine. A "labelled skip" is a check the lane could not run (no
+credential, or a property the scheme does not have); it is counted so the total
+stays comparable and is never read as a pass.
+
+### Self-hosted lanes
+
+Two drivers can be verified end to end without a hosted account, because the
+software itself can run locally. Each script provisions a throwaway user, token
+and private repository, runs `provider-live.php` against it, and deletes the
+repository afterwards.
+
+```bash
+tests/e2e/provider-live-gitea.sh     # gitea/gitea:1.24, about a minute
+tests/e2e/provider-live-gitlab.sh    # gitlab/gitlab-ce, ~10 min on a cold volume
+```
+
+Both are on demand, never part of `run.sh`: GitLab wants a few GB of RAM and
+several minutes of first-boot reconfiguration. `KEEP=1` leaves the stacks up to
+poke at; without it, `docker compose down --volumes` removes the provider's data
+with the WordPress volume.
+
+These lanes are worth their cost. The first run of the Gitea lane failed four
+checks against a server that was answering `2xx`, and the cause was **ISSUE-36**:
+the shared transport JSON-encoded request bodies without labelling them
+`application/json`, which Gitea and Forgejo require. A mocked transport accepted
+it, and the live GitHub run passed because GitHub is lenient — only a second
+real server exposed it.
+
+### Read-only mode
+
+`PUCK_LIVE_READ_ONLY=1` runs the read half against a **public** repository with
+no credential: `test_connection`, the branch read, the raw file named by
+`PUCK_LIVE_FILE`, the archive URL, and webhook verification. The write checks and
+the full push are reported as labelled skips. This is how the hosted-only
+services are exercised without an account:
+
+```bash
+docker compose run -T --rm \
+  -e PUCK_LIVE_PROVIDER=codeberg \
+  -e PUCK_LIVE_OWNER=forgejo -e PUCK_LIVE_REPO=forgejo \
+  -e PUCK_LIVE_BRANCH=forgejo -e PUCK_LIVE_FILE=README.md \
+  -e PUCK_LIVE_READ_ONLY=1 \
+  cli eval-file wp-content/plugins/puck-push-pull/tests/e2e/provider-live.php
+```
+
+Environment the harness understands:
+
+| Variable | Meaning |
+|---|---|
+| `PUCK_LIVE_PROVIDER` | Driver id (`github`, `gitlab`, `bitbucket`, `gitea`, `codeberg`, `azure`, `aws`). |
+| `PUCK_LIVE_TOKEN` | Token, app password, PAT, or — for AWS — the secret access key. |
+| `PUCK_LIVE_OWNER` | Account/workspace/org, or the AWS access key ID. |
+| `PUCK_LIVE_REPO` / `PUCK_LIVE_BRANCH` | Repository and branch. |
+| `PUCK_LIVE_ENTERPRISE_URL` | Self-hosted API base (`metadata.enterprise_url`). |
+| `PUCK_LIVE_PROJECT` / `PUCK_LIVE_REGION` | `metadata.project` (Azure) and `metadata.region` (AWS). |
+| `PUCK_LIVE_FILE` | Existing path for the read-only raw-file check. |
+| `PUCK_LIVE_READ_ONLY` | Set to `1` to require a public repository and skip writes. |
+
+`PUCK_LIVE_ENTERPRISE_URL`, `PUCK_LIVE_PROJECT` and `PUCK_LIVE_REGION` are also
+written into the registry record by the full-push section, because a record that
+loses them sends the token to the vendor's hosted API instead of the instance
+under test. That mistake surfaced as a 401 against `gitea.com` from the
+self-hosted lane, which is why the harness now asserts the stored metadata.
 
 ### Executable harness
 

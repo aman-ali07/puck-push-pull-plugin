@@ -32,6 +32,56 @@ services:
       - wp_data:/var/www/html
       - ../..:/var/www/html/wp-content/plugins/puck-push-pull
 
+  gitea:
+    # Live Gitea for the provider harness (provider-live-gitea.sh). SQLite keeps
+    # this service independent of `db`, so a Gitea restart or schema change can
+    # never touch the WordPress database. Port 8092 is deliberately outside the
+    # 8090 (8.x stack) and 8091 (legacy stack) pair.
+    image: gitea/gitea:1.24
+    environment:
+      GITEA__database__DB_TYPE: sqlite3
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__service__DISABLE_REGISTRATION: "true"
+      # The harness pushes to `main`; the default has to agree or the seeded
+      # auto-init commit lands on a branch the harness never reads.
+      GITEA__repository__DEFAULT_BRANCH: main
+      GITEA__server__ROOT_URL: http://gitea:3000/
+      GITEA__server__DOMAIN: gitea
+      GITEA__server__SSH_DOMAIN: gitea
+      GITEA__server__HTTP_PORT: "3000"
+      GITEA__server__START_SSH_SERVER: "false"
+    ports:
+      - "8092:3000"
+    volumes:
+      - gitea_data:/data
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -fsS http://127.0.0.1:3000/api/healthz || exit 1" ]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+
+  gitlab:
+    # Live GitLab CE for the provider harness (provider-live-gitlab.sh). This is
+    # a real GitLab, not a stub: the first boot reconfigures for several minutes
+    # and it wants a couple of GB of RAM, so it is never started by run.sh. The
+    # worker counts are cut because the lane tests one repository's API, not
+    # throughput, and the default sidekiq/puma sizing does not fit a workstation.
+    image: gitlab/gitlab-ce:19.4.5-ce.0
+    environment:
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url 'http://gitlab'
+        gitlab_rails['initial_root_password'] = 'Xk7-pQ2v-9Lm4-Rt'
+        puma['worker_processes'] = 0
+        sidekiq['max_concurrency'] = 5
+        prometheus_monitoring['enable'] = false
+    shm_size: "256m"
+    ports:
+      - "8093:80"
+    volumes:
+      - gitlab_config:/etc/gitlab
+      - gitlab_logs:/var/log/gitlab
+      - gitlab_data:/var/opt/gitlab
+
   cli:
     build:
       context: .
@@ -56,3 +106,7 @@ services:
 
 volumes:
   wp_data:
+  gitea_data:
+  gitlab_config:
+  gitlab_logs:
+  gitlab_data:

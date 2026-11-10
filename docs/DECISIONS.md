@@ -259,6 +259,53 @@ Records of significant, non-obvious architectural or design choices made during 
 
 ---
 
+## ADR-21 — A driver counts as live-verified only against a server, not a contract
+
+**Status:** Accepted
+**Context:** Every driver but GitHub was covered by contract tests with a mocked
+HTTP transport. Those tests prove what Puck *sends*; they cannot prove that the
+service accepts it, and the live Gitea lane immediately showed why that matters:
+the shared transport encoded JSON bodies without `Content-Type: application/json`,
+Gitea ignored the body and wrote a zero-byte file, and the request still returned
+`2xx`. The mock accepted it and the live GitHub run passed, because GitHub is
+lenient. A contract test cannot fail this way, so no amount of mocking would have
+found it.
+
+**Decision:** The live lane is the evidence that a driver works, and the results
+table in `tests/e2e/README.md` is the record. Where the software can be
+self-hosted (Gitea, GitLab), a script provisions a disposable user, token and
+private repository in the compose stack and runs the full round trip including
+`execute_push()`. Where it cannot (Codeberg, Bitbucket, GitLab.com), a read-only
+mode runs the read paths against a real public repository with no credential and
+counts the checks it cannot run as **labelled skips**. Hosted-only services with
+no usable public repository (Azure DevOps, AWS CodeCommit) stay marked
+**not exercised** until someone runs the credentialed lane — a blank row is not
+a pass.
+
+**Rationale:** The distinction that matters is between "implemented against the
+documented wire format" and "a real server accepted it". Labelling skips and
+leaving rows blank keeps the two visible; collapsing them is how a release gets
+signed off on a driver nobody has ever exercised. Read-only mode exists because
+the alternative — demanding an account before any read path is tested — left the
+hosted services with no live record at all.
+
+**Consequences:**
+- `stack-up.sh` is shared by `run.sh` and the lanes, so a lane tests the same
+  WordPress install the main E2E run does.
+- The harness must persist `metadata` into the registry record, or the full-push
+  section targets the vendor's hosted API instead of the instance under test.
+  It asserts that now.
+- The lanes are on demand, not in CI: GitLab CE needs a few GB and ~15 minutes to
+  boot, and no CI secret should be able to push to a live repository.
+- A new provider is not "verified" until its row in that table has a real run in
+  it, with the WordPress/PHP versions and the check count.
+
+**Observed in:** `tests/e2e/provider-live.php`, `tests/e2e/provider-live-gitea.sh`,
+`tests/e2e/provider-live-gitlab.sh`, `tests/e2e/stack-up.sh`,
+`tests/e2e/docker-compose.yml`, `tests/e2e/README.md`, `KNOWN_ISSUES.md` ISSUE-19.
+
+---
+
 ## How to write a new ADR
 
 1. Pick the next sequential ID (ADR-13+).
