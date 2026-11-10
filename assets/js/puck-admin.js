@@ -257,6 +257,7 @@
 			$('#puck_repo_branch').val(data.branch || 'main');
 			$('#puck_repo_channel').val(data.channel || 'branch');
 			$('#puck_auto_deploy').prop('checked', String(data.autoDeploy) === '1');
+			$('#puck_auto_push').prop('checked', String(data.autoPush) === '1');
 			$('#puck_meta_enterprise_url').val(data.enterpriseUrl || '');
 			$('#puck_meta_project').val(data.project || '');
 			$('#puck_meta_region').val(data.region || '');
@@ -363,6 +364,7 @@
 				channel: $('#puck_repo_channel').val(),
 				token: $('#puck_repo_token').val(),
 				auto_deploy: $('#puck_auto_deploy').is(':checked'),
+				auto_push: $('#puck_auto_push').is(':checked'),
 				metadata: this.metadataPayload()
 			};
 

@@ -143,10 +143,11 @@ class Puck_CLI {
 				'Commit'     => substr( puck_push_pull()->update_manager->detect_installed_commit( $repo ), 0, 8 ),
 				'Status'     => $status,
 				'AutoDeploy' => ! empty( $repo['auto_deploy'] ) ? 'Yes' : 'No',
+				'AutoPush'   => ! empty( $repo['auto_push'] ) ? 'Yes' : 'No',
 			);
 		}
 
-		WP_CLI\Utils\format_items( $assoc_args['format'], $rows, array( 'ID', 'Type', 'Slug', 'Provider', 'Branch', 'Version', 'Commit', 'Status', 'AutoDeploy' ) );
+		WP_CLI\Utils\format_items( $assoc_args['format'], $rows, array( 'ID', 'Type', 'Slug', 'Provider', 'Branch', 'Version', 'Commit', 'Status', 'AutoDeploy', 'AutoPush' ) );
 	}
 
 	/**

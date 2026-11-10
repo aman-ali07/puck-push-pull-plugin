@@ -84,6 +84,22 @@ class Puck_Silent_Upgrader {
 	protected $staged_error = null;
 
 	/**
+	 * Entity-relative paths the staged package contains, or `array()` when unknown.
+	 *
+	 * The manifest baseline written after a deploy must describe what the
+	 * *package* put on disk, not everything that happens to sit in the directory
+	 * afterwards: a local-only file that was already there when the deploy landed
+	 * would otherwise be adopted as "already synced" and never pushed.
+	 *
+	 * Paths are captured relative to the staged source directory — the directory
+	 * WordPress moves into place — so the keys match the deployed tree exactly,
+	 * whether or not the provider wrapped the archive in its own root folder.
+	 *
+	 * @var array<int, string>
+	 */
+	protected $staged_tree = array();
+
+	/**
 	 * Constructor.
 	 *
 	 * @param Puck_Repository_Registry $registry       Repository registry.
@@ -105,6 +121,7 @@ class Puck_Silent_Upgrader {
 		$this->validate_downloads = true;
 		$this->staged_type        = $type;
 		$this->staged_error       = null;
+		$this->staged_tree        = array();
 		add_filter( 'upgrader_pre_download', array( $this, 'validate_downloaded_package' ), 10, 1 );
 		add_filter( 'upgrader_source_selection', array( $this, 'validate_staged_source' ), 10, 4 );
 
@@ -116,6 +133,7 @@ class Puck_Silent_Upgrader {
 			$this->validate_downloads = false;
 			$this->staged_type        = '';
 			$this->staged_error       = null;
+			$this->staged_tree        = array();
 		}
 	}
 
@@ -179,9 +197,54 @@ class Puck_Silent_Upgrader {
 
 		if ( is_wp_error( $health ) ) {
 			$this->staged_error = $health;
+
+			return $health;
 		}
 
-		return is_wp_error( $health ) ? $health : $source;
+		// Only a package that is about to be installed defines a baseline. A
+		// rejected one must leave `staged_tree` empty, so a later deploy cannot
+		// filter its baseline through a package that was never installed.
+		$this->staged_tree = $this->list_package_files( $source );
+
+		return $source;
+	}
+
+	/**
+	 * Lists the files inside a staged package, relative to its root.
+	 *
+	 * Relative to the staged source, not to any provider wrapper inside it: the
+	 * source directory is what WordPress moves onto the entity path, so its
+	 * children are the deployed entity's children. Ignore rules are deliberately
+	 * not applied here — the caller intersects this list with a real scan of the
+	 * deployed directory, and a path the scanner skips simply drops out.
+	 *
+	 * @param string $dir Staged package directory.
+	 * @return array<int, string> Normalised relative paths, sorted.
+	 */
+	protected function list_package_files( $dir ) {
+		$root = untrailingslashit( wp_normalize_path( (string) $dir ) );
+
+		if ( '' === $root || ! is_dir( $root ) ) {
+			return array();
+		}
+
+		$files    = array();
+		$iterator = new RecursiveIteratorIterator(
+			new RecursiveDirectoryIterator( $root, RecursiveDirectoryIterator::SKIP_DOTS ),
+			RecursiveIteratorIterator::SELF_FIRST
+		);
+
+		foreach ( $iterator as $item ) {
+			if ( ! $item->isFile() ) {
+				continue;
+			}
+
+			$files[] = ltrim( substr( wp_normalize_path( $item->getPathname() ), strlen( $root ) ), '/' );
+		}
+
+		sort( $files );
+
+		return $files;
 	}
 
 	/**
@@ -356,6 +419,11 @@ class Puck_Silent_Upgrader {
 			}
 
 			$this->registry->record_revisions( $repo['id'], array( 'deployed' => $deployed_sha ) );
+
+			// The tree on disk is now the deployed revision: make it the baseline so
+			// the next push does not commit the whole deployed tree back. The package
+			// file list narrows that baseline to what the archive actually installed.
+			$this->registry->refresh_manifest( $repo['id'], $deployed_sha, $this->staged_tree );
 		}
 
 		// 4. Invalidate caches.

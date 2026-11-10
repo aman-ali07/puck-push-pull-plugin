@@ -641,6 +641,12 @@ class Puck_Admin {
 												<?php echo ! empty( $repo['auto_deploy'] ) ? '<span class="puck-text-emerald">&#10003; Enabled</span>' : '<span class="puck-text-muted">Disabled</span>'; ?>
 											</span>
 										</div>
+										<div class="puck-detail-col">
+											<span class="puck-detail-label"><?php esc_html_e( 'Auto-Push', 'puck-push-pull' ); ?></span>
+											<span class="puck-detail-value">
+												<?php echo ! empty( $repo['auto_push'] ) ? '<span class="puck-text-emerald">&#10003; ' . esc_html__( 'Enabled', 'puck-push-pull' ) . '</span>' : '<span class="puck-text-muted">' . esc_html__( 'Disabled', 'puck-push-pull' ) . '</span>'; ?>
+											</span>
+										</div>
 									</div>
 
 									<?php if ( ! empty( $repo['repo_url'] ) ) : ?>
@@ -1110,10 +1116,20 @@ class Puck_Admin {
 
 						<div class="puck-form-row" style="margin-top:16px;">
 							<label class="puck-toggle-card">
-								<input type="checkbox" id="puck_auto_deploy" name="auto_deploy" value="1" checked />
+								<input type="checkbox" id="puck_auto_deploy" name="auto_deploy" value="1" />
 								<div class="puck-toggle-card-body">
 									<strong><?php esc_html_e( 'Automatic Deployment on Push', 'puck-push-pull' ); ?></strong>
 									<small><?php esc_html_e( 'Silently update local plugin or theme whenever Webhook receives a push.', 'puck-push-pull' ); ?></small>
+								</div>
+							</label>
+						</div>
+
+						<div class="puck-form-row">
+							<label class="puck-toggle-card">
+								<input type="checkbox" id="puck_auto_push" name="auto_push" value="1" />
+								<div class="puck-toggle-card-body">
+									<strong><?php esc_html_e( 'Automatic Push on Change', 'puck-push-pull' ); ?></strong>
+									<small><?php esc_html_e( 'Scheduled with your sync interval. Commits local file changes to the monitored branch. Off by default; never force-pushes.', 'puck-push-pull' ); ?></small>
 								</div>
 							</label>
 						</div>

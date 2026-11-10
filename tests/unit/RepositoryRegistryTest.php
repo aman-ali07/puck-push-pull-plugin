@@ -35,6 +35,12 @@ final class RepositoryRegistryTest extends TestCase {
 		Functions\when( 'current_time' )->justReturn( '2026-11-09 12:00:00' );
 		Functions\when( 'get_current_user_id' )->justReturn( 0 );
 		Functions\when( 'esc_url_raw' )->returnArg();
+		Functions\when( 'untrailingslashit' )->alias(
+			static function ( $value ) {
+				return rtrim( (string) $value, '/\\' );
+			}
+		);
+		Functions\when( 'wp_normalize_path' )->alias( 'puck_test_normalize_path' );
 	}
 
 	public function test_save_rejects_a_second_repository_for_the_same_target(): void {
@@ -632,5 +638,276 @@ final class RepositoryRegistryTest extends TestCase {
 		);
 
 		$this->assertSame( $secret, ( new \Puck_Repository_Registry() )->get_decrypted_webhook_secret( 'theme-demo-theme' ) );
+	}
+
+	/**
+	 * A successful deploy must re-baseline the manifest to the tree on disk.
+	 *
+	 * Only a push used to write a baseline, so the first push after an inbound
+	 * deploy reported the entire deployed tree as local changes and committed it
+	 * straight back to the branch it had just come from (TASK-67).
+	 */
+	public function test_refresh_manifest_records_the_deployed_tree(): void {
+		$dir = sys_get_temp_dir() . '/puck-refresh-' . bin2hex( random_bytes( 4 ) );
+		mkdir( $dir );
+
+		$scanner = new class() extends \Puck_Manifest_Scanner {
+			/**
+			 * Recorded save_manifest() calls.
+			 *
+			 * @var array<int, array>
+			 */
+			public $saved = array();
+
+			/**
+			 * @param string $root_dir Entity directory.
+			 * @return array<string, string>
+			 */
+			public function scan_directory( $root_dir ) {
+				return array( 'style.css' => 'hash-1' );
+			}
+
+			/**
+			 * @param string $repo_id    Repository ID.
+			 * @param string $commit_sha Revision.
+			 * @param array  $files_map  Scanned tree.
+			 * @return bool
+			 */
+			public function save_manifest( $repo_id, $commit_sha, array $files_map ) {
+				$this->saved[] = array( $repo_id, $commit_sha, $files_map );
+
+				return true;
+			}
+		};
+
+		Functions\when( 'get_option' )->justReturn(
+			array(
+				'theme-demo' => array(
+					'id'   => 'theme-demo',
+					'type' => 'theme',
+					'slug' => 'demo',
+				),
+			)
+		);
+
+		$registry = $this->registry_in( $dir, $scanner );
+		$registry->refresh_manifest( 'theme-demo', 'sha999' );
+
+		rmdir( $dir );
+
+		$this->assertSame(
+			array( array( 'theme-demo', 'sha999', array( 'style.css' => 'hash-1' ) ) ),
+			$scanner->saved,
+			'The deployed tree must become the baseline, stamped with the deployed revision.'
+		);
+	}
+
+	/**
+	 * An entity that scans as no files is the "renamed folder" accident, not a
+	 * baseline: saving it would make the next push empty the remote.
+	 */
+	public function test_refresh_manifest_refuses_an_empty_tree(): void {
+		$dir = sys_get_temp_dir() . '/puck-refresh-' . bin2hex( random_bytes( 4 ) );
+		mkdir( $dir );
+
+		$scanner = new class() extends \Puck_Manifest_Scanner {
+			/**
+			 * Recorded save_manifest() calls.
+			 *
+			 * @var array<int, array>
+			 */
+			public $saved = array();
+
+			/**
+			 * How many times the directory was scanned.
+			 *
+			 * @var int
+			 */
+			public $scans = 0;
+
+			/**
+			 * @param string $root_dir Entity directory.
+			 * @return array<string, string>
+			 */
+			public function scan_directory( $root_dir ) {
+				++$this->scans;
+
+				return array();
+			}
+
+			/**
+			 * @param string $repo_id    Repository ID.
+			 * @param string $commit_sha Revision.
+			 * @param array  $files_map  Scanned tree.
+			 * @return bool
+			 */
+			public function save_manifest( $repo_id, $commit_sha, array $files_map ) {
+				$this->saved[] = array( $repo_id, $commit_sha, $files_map );
+
+				return true;
+			}
+		};
+
+		Functions\when( 'get_option' )->justReturn(
+			array(
+				'theme-demo' => array(
+					'id'   => 'theme-demo',
+					'type' => 'theme',
+					'slug' => 'demo',
+				),
+			)
+		);
+
+		$registry = $this->registry_in( $dir, $scanner );
+		$registry->refresh_manifest( 'theme-demo', 'sha999' );
+
+		rmdir( $dir );
+
+		$this->assertSame( 1, $scanner->scans, 'The refusal must come from the empty scan, not from an earlier early return.' );
+		$this->assertSame( array(), $scanner->saved, 'An empty scan must never replace the baseline.' );
+	}
+
+	/**
+	 * The baseline must describe what the *package* installed, not everything that
+	 * happens to be in the directory. A local-only file present when the deploy
+	 * landed would otherwise be adopted as "already synced" and never pushed.
+	 */
+	public function test_refresh_manifest_records_only_the_paths_the_package_contained(): void {
+		$dir = sys_get_temp_dir() . '/puck-refresh-' . bin2hex( random_bytes( 4 ) );
+		mkdir( $dir );
+		file_put_contents( $dir . '/demo.php', '<?php // shipped in the package' );
+		file_put_contents( $dir . '/local-debug.php', '<?php // only ever on this site' );
+
+		$scanner = new class() extends \Puck_Manifest_Scanner {
+			/**
+			 * Recorded save_manifest() calls.
+			 *
+			 * @var array<int, array>
+			 */
+			public $saved = array();
+
+			/**
+			 * @param string $repo_id    Repository ID.
+			 * @param string $commit_sha Revision.
+			 * @param array  $files_map  Baseline to store.
+			 * @return bool
+			 */
+			public function save_manifest( $repo_id, $commit_sha, array $files_map ) {
+				$this->saved[] = array( $repo_id, $commit_sha, $files_map );
+
+				return true;
+			}
+		};
+
+		Functions\when( 'get_option' )->justReturn(
+			array(
+				'theme-demo' => array(
+					'id'   => 'theme-demo',
+					'type' => 'theme',
+					'slug' => 'demo',
+				),
+			)
+		);
+
+		$this->registry_in( $dir, $scanner )->refresh_manifest( 'theme-demo', 'sha999', array( 'demo.php' ) );
+
+		$expected = array( 'demo.php' => hash_file( 'sha256', $dir . '/demo.php' ) );
+
+		unlink( $dir . '/demo.php' );
+		unlink( $dir . '/local-debug.php' );
+		rmdir( $dir );
+
+		$this->assertSame( array( array( 'theme-demo', 'sha999', $expected ) ), $scanner->saved );
+		$this->assertArrayNotHasKey( 'local-debug.php', $scanner->saved[0][2], 'A local-only file must stay visible as a change, not be adopted.' );
+	}
+
+	/**
+	 * A package list that matches nothing on disk described a different layout than
+	 * the one installed. Falling back to the full scan is the previous, looser
+	 * behaviour — better than a stale baseline — but it must not be silent.
+	 */
+	public function test_refresh_manifest_falls_back_to_the_full_scan_and_audits_it(): void {
+		$dir = sys_get_temp_dir() . '/puck-refresh-' . bin2hex( random_bytes( 4 ) );
+		mkdir( $dir );
+		file_put_contents( $dir . '/demo.php', '<?php // shipped in the package' );
+
+		$scanner = new class() extends \Puck_Manifest_Scanner {
+			/**
+			 * Recorded save_manifest() calls.
+			 *
+			 * @var array<int, array>
+			 */
+			public $saved = array();
+
+			/**
+			 * @param string $repo_id    Repository ID.
+			 * @param string $commit_sha Revision.
+			 * @param array  $files_map  Baseline to store.
+			 * @return bool
+			 */
+			public function save_manifest( $repo_id, $commit_sha, array $files_map ) {
+				$this->saved[] = array( $repo_id, $commit_sha, $files_map );
+
+				return true;
+			}
+		};
+
+		Functions\when( 'get_option' )->justReturn(
+			array(
+				'theme-demo' => array(
+					'id'   => 'theme-demo',
+					'type' => 'theme',
+					'slug' => 'demo',
+				),
+			)
+		);
+
+		$this->registry_in( $dir, $scanner )->refresh_manifest( 'theme-demo', 'sha999', array( 'not-in-the-tree.php' ) );
+
+		$expected = array( 'demo.php' => hash_file( 'sha256', $dir . '/demo.php' ) );
+
+		unlink( $dir . '/demo.php' );
+		rmdir( $dir );
+
+		$this->assertSame( array( array( 'theme-demo', 'sha999', $expected ) ), $scanner->saved, 'A mismatch must not leave a stale baseline behind.' );
+
+		$messages = array_column( array_column( $this->wpdb->inserts, 'data' ), 'message' );
+		$this->assertNotEmpty( $messages );
+		$this->assertStringContainsString( 'fell back to the deployed directory', (string) end( $messages ) );
+	}
+
+	/**
+	 * Builds a registry whose entity path and scanner are controlled by the test.
+	 *
+	 * @param string $dir     Entity directory.
+	 * @param object $scanner Manifest scanner double.
+	 * @return Puck_Repository_Registry
+	 */
+	private function registry_in( string $dir, $scanner ) {
+		return new class( $dir, $scanner ) extends \Puck_Repository_Registry {
+			/**
+			 * Entity directory.
+			 *
+			 * @var string
+			 */
+			private $dir;
+
+			/**
+			 * @param string $dir     Entity directory.
+			 * @param object $scanner Manifest scanner double.
+			 */
+			public function __construct( $dir, $scanner ) {
+				parent::__construct( $scanner );
+				$this->dir = $dir;
+			}
+
+			/**
+			 * @param array $repo Repository record.
+			 * @return string
+			 */
+			public function get_entity_path( array $repo ) {
+				return $this->dir;
+			}
+		};
 	}
 }

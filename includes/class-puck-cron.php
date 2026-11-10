@@ -32,6 +32,9 @@ defined( 'ABSPATH' ) || exit;
  * an install that is already active never calls it again — but is asserted on
  * every request at `init` time, which is idempotent and covers upgrades too.
  *
+ * Both periodic hooks are asserted the same way, so changing the interval applies
+ * to the update check and the auto-push together.
+ *
  * @package Puck_Push_Pull
  */
 class Puck_Cron {
@@ -45,6 +48,11 @@ class Puck_Cron {
 	 * Hook that trims the audit log.
 	 */
 	const HOOK_PRUNE_LOGS = 'puck_cron_prune_logs';
+
+	/**
+	 * Hook that pushes opt-in repositories automatically.
+	 */
+	const HOOK_AUTO_PUSH = 'puck_cron_auto_push';
 
 	/**
 	 * Schedules `auto_sync_interval` is allowed to contain.
@@ -74,14 +82,23 @@ class Puck_Cron {
 	protected $update_manager;
 
 	/**
+	 * Push manager.
+	 *
+	 * @var Puck_Push_Manager
+	 */
+	protected $push_manager;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param Puck_Repository_Registry $registry       Repository registry.
 	 * @param Puck_Update_Manager      $update_manager Update manager.
+	 * @param Puck_Push_Manager        $push_manager   Push manager.
 	 */
-	public function __construct( Puck_Repository_Registry $registry, Puck_Update_Manager $update_manager ) {
+	public function __construct( Puck_Repository_Registry $registry, Puck_Update_Manager $update_manager, Puck_Push_Manager $push_manager ) {
 		$this->registry       = $registry;
 		$this->update_manager = $update_manager;
+		$this->push_manager   = $push_manager;
 	}
 
 	/**
@@ -91,16 +108,17 @@ class Puck_Cron {
 	 */
 	public function register_hooks() {
 		add_action( self::HOOK_CHECK_UPDATES, array( $this, 'handle_check_updates' ) );
+		add_action( self::HOOK_AUTO_PUSH, array( $this, 'handle_auto_push' ) );
 		add_action( self::HOOK_PRUNE_LOGS, array( $this, 'handle_prune_logs' ) );
 		add_action( 'init', array( $this, 'ensure_scheduled' ) );
 	}
 
 	/**
-	 * Ensures both events are scheduled with the configured recurrence.
+	 * Ensures the periodic events are scheduled with the configured recurrence.
 	 *
-	 * Idempotent, and cheap enough to run on every request: two option reads and
-	 * at most one reschedule. Re-runs also apply an `auto_sync_interval` change,
-	 * which would otherwise be ignored until deactivation.
+	 * Idempotent, and cheap enough to run on every request: a scheduling lookup per
+	 * hook and at most one reschedule. Re-runs also apply an `auto_sync_interval`
+	 * change, which would otherwise be ignored until deactivation.
 	 *
 	 * @return void
 	 */
@@ -112,6 +130,13 @@ class Puck_Cron {
 		} elseif ( wp_get_schedule( self::HOOK_CHECK_UPDATES ) !== $recurrence ) {
 			wp_clear_scheduled_hook( self::HOOK_CHECK_UPDATES );
 			wp_schedule_event( time(), $recurrence, self::HOOK_CHECK_UPDATES );
+		}
+
+		if ( '' === (string) wp_get_schedule( self::HOOK_AUTO_PUSH ) ) {
+			wp_schedule_event( time(), $recurrence, self::HOOK_AUTO_PUSH );
+		} elseif ( wp_get_schedule( self::HOOK_AUTO_PUSH ) !== $recurrence ) {
+			wp_clear_scheduled_hook( self::HOOK_AUTO_PUSH );
+			wp_schedule_event( time(), $recurrence, self::HOOK_AUTO_PUSH );
 		}
 
 		if ( '' === (string) wp_get_schedule( self::HOOK_PRUNE_LOGS ) ) {
@@ -135,6 +160,44 @@ class Puck_Cron {
 			}
 
 			$this->update_manager->check_entity_update( $repo );
+		}
+	}
+
+	/**
+	 * Pushes repositories that opted into automatic sync.
+	 *
+	 * Opt-in only; runs on the existing `auto_sync_interval`, never force-pushes,
+	 * and yields to an in-flight deploy. The no-op skips are not audited because
+	 * this runs on a schedule and would otherwise spam the log.
+	 *
+	 * @return void
+	 */
+	public function handle_auto_push() {
+		$jobs = Puck_Deploy_Queue::jobs();
+
+		foreach ( $this->registry->get_all() as $repo ) {
+			if ( ! is_array( $repo ) || empty( $repo['id'] ) || empty( $repo['auto_push'] ) ) {
+				continue;
+			}
+
+			$job = isset( $jobs[ $repo['id'] ] ) && is_array( $jobs[ $repo['id'] ] ) ? $jobs[ $repo['id'] ] : null;
+
+			if ( null !== $job && ! empty( $job['status'] ) && in_array( (string) $job['status'], array( Puck_Deploy_Queue::STATUS_PENDING, Puck_Deploy_Queue::STATUS_RUNNING ), true ) ) {
+				continue;
+			}
+
+			$diff = $this->push_manager->get_diff( $repo['id'] );
+
+			if ( is_wp_error( $diff ) || empty( $diff['total_changes'] ) ) {
+				continue;
+			}
+
+			// execute_push guards the missing directory, empty tree, oversized files
+			// and divergence, and logs its own failures.
+			$this->push_manager->execute_push(
+				$repo['id'],
+				sprintf( 'Puck auto-sync: %d file change(s)', (int) $diff['total_changes'] )
+			);
 		}
 	}
 

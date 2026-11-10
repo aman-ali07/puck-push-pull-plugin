@@ -235,6 +235,29 @@ class Puck_Webhook_Controller {
 		if ( ! empty( $repo['auto_deploy'] ) ) {
 			$queued = $this->deploy_queue->enqueue( $repo_id, $parsed['after_sha'], 'webhook' );
 
+			// 200 + queued:false: nothing was queued and there is nothing for the
+			// provider to retry.
+			if ( is_wp_error( $queued ) && 'puck_deploy_already_current' === $queued->get_error_code() ) {
+				Puck_Audit_Logger::log(
+					$repo_id,
+					Puck_Audit_Logger::ACTION_WEBHOOK,
+					Puck_Audit_Logger::STATUS_SKIPPED,
+					'Auto-deployment skipped: the reported revision is already installed.',
+					$parsed['after_sha']
+				);
+
+				return new WP_REST_Response(
+					array(
+						'success'    => true,
+						'repo_id'    => $repo_id,
+						'queued'     => false,
+						'reason'     => 'already_current',
+						'commit_sha' => $parsed['after_sha'],
+					),
+					200
+				);
+			}
+
 			if ( is_wp_error( $queued ) ) {
 				Puck_Audit_Logger::log(
 					$repo_id,

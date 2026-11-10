@@ -228,6 +228,32 @@ final class DeployQueueTest extends TestCase {
 		$this->assertStringContainsString( 'Gave up', $job['error'] );
 	}
 
+	public function test_enqueue_refuses_a_revision_already_on_disk(): void {
+		$this->repo['last_deployed_sha'] = 'sha111';
+
+		$result = $this->queue()->enqueue( 'theme-demo-theme', 'sha111', 'webhook' );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'puck_deploy_already_current', $result->get_error_code() );
+		$this->assertCount( 0, $this->scheduled, 'An already-current delivery must not schedule a deploy.' );
+	}
+
+	public function test_the_worker_skips_a_job_whose_revision_is_now_on_disk(): void {
+		$queue = $this->queue();
+		$queue->enqueue( 'theme-demo-theme', 'sha111', 'webhook' );
+
+		$this->repo['last_deployed_sha'] = 'sha111';
+
+		$queue->handle_run( 'theme-demo-theme' );
+
+		$job = $queue->get( 'theme-demo-theme' );
+
+		$this->assertSame( 0, $this->upgrade_calls, 'There is nothing to deploy.' );
+		$this->assertSame( \Puck_Deploy_Queue::STATUS_SKIPPED, $job['status'] );
+		$this->assertNotSame( \Puck_Deploy_Queue::STATUS_COMPLETED, $job['status'] );
+		$this->assertStringContainsString( 'already installed', $job['error'] );
+	}
+
 	public function test_queueing_for_an_unknown_repository_is_refused(): void {
 		$this->repo = null;
 

@@ -64,6 +64,9 @@ class Puck_Deploy_Queue {
 	/** The upgrade failed; `error` explains why. */
 	const STATUS_FAILED = 'failed';
 
+	/** The target revision was already installed, so nothing was deployed. */
+	const STATUS_SKIPPED = 'skipped';
+
 	/**
 	 * How many times a contended job may be re-queued before giving up.
 	 *
@@ -136,9 +139,14 @@ class Puck_Deploy_Queue {
 			return new WP_Error( 'puck_repo_not_found', __( 'Repository not found.', 'puck-push-pull' ) );
 		}
 
+		$sha = sanitize_text_field( (string) $sha );
+
+		if ( ! $this->needs_deploy( $repo, $sha ) ) {
+			return new WP_Error( 'puck_deploy_already_current', __( 'The repository is already on this revision.', 'puck-push-pull' ) );
+		}
+
 		$jobs = $this->all();
 		$now  = current_time( 'mysql', true );
-		$sha  = sanitize_text_field( (string) $sha );
 
 		if ( isset( $jobs[ $repo_id ] ) && self::STATUS_PENDING === $jobs[ $repo_id ]['status'] ) {
 			// Coalesce: keep the single scheduled run, move it to the newer head.
@@ -193,6 +201,15 @@ class Puck_Deploy_Queue {
 			return;
 		}
 
+		if ( ! $this->needs_deploy( $repo, $jobs[ $repo_id ]['target_sha'] ) ) {
+			$jobs[ $repo_id ]['status']     = self::STATUS_SKIPPED;
+			$jobs[ $repo_id ]['error']      = __( 'The target revision is already installed.', 'puck-push-pull' );
+			$jobs[ $repo_id ]['ended_at']   = current_time( 'mysql', true );
+			$jobs[ $repo_id ]['updated_at'] = $jobs[ $repo_id ]['ended_at'];
+			$this->save( $jobs );
+			return;
+		}
+
 		$jobs[ $repo_id ]['status']     = self::STATUS_RUNNING;
 		$jobs[ $repo_id ]['started_at'] = current_time( 'mysql', true );
 		$jobs[ $repo_id ]['updated_at'] = $jobs[ $repo_id ]['started_at'];
@@ -235,6 +252,24 @@ class Puck_Deploy_Queue {
 		}
 
 		$this->save( $jobs );
+	}
+
+	/**
+	 * Whether a revision still needs deploying.
+	 *
+	 * A delivery for the revision already on disk is this install's own push
+	 * echoing back through the provider. Deploying it again buys nothing and
+	 * rewrites the entity directory.
+	 *
+	 * @param array  $repo Repository record.
+	 * @param string $sha  Revision the delivery targets.
+	 * @return bool True when the target differs from what is installed.
+	 */
+	protected function needs_deploy( array $repo, $sha ) {
+		$sha     = (string) $sha;
+		$current = ! empty( $repo['last_deployed_sha'] ) ? (string) $repo['last_deployed_sha'] : ( ! empty( $repo['last_commit_sha'] ) ? (string) $repo['last_commit_sha'] : '' );
+
+		return '' === $sha || '' === $current || $sha !== $current;
 	}
 
 	/**

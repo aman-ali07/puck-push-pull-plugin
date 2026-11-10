@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace Puck\Tests\Unit;
 
+use Brain\Monkey\Functions;
 use Puck\Tests\Support\WpdbStub;
 use Puck\Tests\TestCase;
 
@@ -25,6 +26,13 @@ final class StagedPackageTest extends TestCase {
 		parent::setUp();
 
 		$GLOBALS['wpdb'] = new WpdbStub();
+
+		Functions\when( 'untrailingslashit' )->alias(
+			static function ( $value ) {
+				return rtrim( (string) $value, '/\\' );
+			}
+		);
+		Functions\when( 'wp_normalize_path' )->alias( 'puck_test_normalize_path' );
 	}
 
 	protected function tearDown(): void {
@@ -48,12 +56,29 @@ final class StagedPackageTest extends TestCase {
 		mkdir( $dir, 0777, true );
 
 		foreach ( $files as $name => $contents ) {
+			if ( ! is_dir( dirname( $dir . '/' . $name ) ) ) {
+				mkdir( dirname( $dir . '/' . $name ), 0777, true );
+			}
+
 			file_put_contents( $dir . '/' . $name, $contents );
 		}
 
 		$this->dirs[] = $dir;
 
 		return $dir;
+	}
+
+	/**
+	 * Reads the package file list the upgrader captured while staging.
+	 *
+	 * @param \Puck_Silent_Upgrader $upgrader Upgrader under test.
+	 * @return array<int, string>
+	 */
+	private function staged_tree( \Puck_Silent_Upgrader $upgrader ): array {
+		$property = new \ReflectionProperty( \Puck_Silent_Upgrader::class, 'staged_tree' );
+		$property->setAccessible( true );
+
+		return (array) $property->getValue( $upgrader );
 	}
 
 	/**
@@ -139,5 +164,43 @@ final class StagedPackageTest extends TestCase {
 		$result = $this->upgrader( '' )->validate_staged_source( $source, '', null, array() );
 
 		$this->assertSame( $source, $result );
+	}
+
+	/**
+	 * The installed package's own file list becomes the manifest baseline, so a
+	 * local-only file that was already in the directory when the deploy landed is
+	 * not adopted as "already synced".
+	 */
+	public function test_the_package_file_list_is_captured_relative_to_its_root(): void {
+		$source = $this->package_dir(
+			array(
+				'demo.php'         => "<?php\n// plugin header\n",
+				'inc/helper.php'   => "<?php\n",
+				'assets/js/app.js' => 'console.log(1);',
+			)
+		);
+
+		$upgrader = $this->upgrader( 'plugin' );
+		$upgrader->validate_staged_source( $source, '', null, array( 'type' => 'plugin' ) );
+
+		$this->assertSame(
+			array( 'assets/js/app.js', 'demo.php', 'inc/helper.php' ),
+			$this->staged_tree( $upgrader ),
+			'Paths must be relative to the staged root and include nested files.'
+		);
+	}
+
+	/**
+	 * A package that was refused is never installed, so it must define no
+	 * baseline at all.
+	 */
+	public function test_a_rejected_package_defines_no_baseline(): void {
+		$source = $this->package_dir( array( 'readme.txt' => 'no php here' ) );
+
+		$upgrader = $this->upgrader( 'plugin' );
+		$result   = $upgrader->validate_staged_source( $source, '', null, array( 'type' => 'plugin' ) );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( array(), $this->staged_tree( $upgrader ) );
 	}
 }

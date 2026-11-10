@@ -165,7 +165,7 @@ final class Puck_Plugin {
 		$this->webhook_controller = new Puck_Webhook_Controller( $this->registry, $this->deploy_queue );
 		$this->rest_api           = new Puck_Rest_API( $this->registry, $this->push_manager, $this->silent_upgrader, $this->backup_manager, $this->deploy_queue );
 		$this->admin              = new Puck_Admin( $this->registry, $this->push_manager, $this->update_manager );
-		$this->cron               = new Puck_Cron( $this->registry, $this->update_manager );
+		$this->cron               = new Puck_Cron( $this->registry, $this->update_manager, $this->push_manager );
 
 		// Register Provider Drivers.
 		$this->register_providers();

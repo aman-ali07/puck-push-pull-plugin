@@ -74,7 +74,7 @@ final class CronTest extends TestCase {
 	 * Builds the scheduler with doubles.
 	 *
 	 * @param array $repos Repositories returned by the registry.
-	 * @return array{0: Puck_Cron, 1: Puck_Update_Manager}
+	 * @return array{0: Puck_Cron, 1: Puck_Update_Manager, 2: Puck_Push_Manager}
 	 */
 	private function scheduler( array $repos = array() ) {
 		$registry = new class( $repos ) extends \Puck_Repository_Registry {
@@ -124,12 +124,54 @@ final class CronTest extends TestCase {
 			}
 		};
 
-		return array( new \Puck_Cron( $registry, $manager ), $manager );
+		$pusher = new class() extends \Puck_Push_Manager {
+			/**
+			 * Result returned by get_diff().
+			 *
+			 * @var array|\WP_Error
+			 */
+			public $diff = array();
+
+			/**
+			 * Calls made to execute_push().
+			 *
+			 * @var array<int, array>
+			 */
+			public $pushed = array();
+
+			/**
+			 * No parent construction needed.
+			 */
+			public function __construct() {}
+
+			/**
+			 * @param string $repo_id Repository ID.
+			 * @return array|\WP_Error
+			 */
+			public function get_diff( $repo_id ) {
+				return $this->diff;
+			}
+
+			/**
+			 * @param string $repo_id Repository ID.
+			 * @param string $message Commit message.
+			 * @param string $branch  Target branch.
+			 * @param bool   $force   Bypass divergence check.
+			 * @return array
+			 */
+			public function execute_push( $repo_id, $message, $branch = '', $force = false ) {
+				$this->pushed[] = array( $repo_id, $message, $branch, $force );
+
+				return array();
+			}
+		};
+
+		return array( new \Puck_Cron( $registry, $manager, $pusher ), $manager, $pusher );
 	}
 
 	/**
-	 * Both events must be scheduled, using the configured interval for the
-	 * update check and daily for the log prune.
+	 * All periodic events must be scheduled, using the configured interval for
+	 * the update check and auto-push, and daily for the log prune.
 	 */
 	public function test_ensure_scheduled_registers_both_events(): void {
 		Functions\when( 'get_option' )->justReturn( array( 'auto_sync_interval' => 'twicedaily' ) );
@@ -141,6 +183,7 @@ final class CronTest extends TestCase {
 		$this->assertSame(
 			array(
 				array( 'twicedaily', \Puck_Cron::HOOK_CHECK_UPDATES ),
+				array( 'twicedaily', \Puck_Cron::HOOK_AUTO_PUSH ),
 				array( 'daily', \Puck_Cron::HOOK_PRUNE_LOGS ),
 			),
 			$this->scheduled
@@ -212,6 +255,72 @@ final class CronTest extends TestCase {
 		$cron->handle_check_updates();
 
 		$this->assertSame( array( 'theme-one', 'plugin-two' ), $manager->checked );
+	}
+
+	/**
+	 * Auto-push is opt-in: a repository without the flag must never be pushed.
+	 */
+	public function test_auto_push_is_never_run_for_a_repository_that_did_not_opt_in(): void {
+		Functions\when( 'get_option' )->justReturn( array() );
+
+		list( $cron, , $pusher ) = $this->scheduler( array( array( 'id' => 'theme-one' ) ) );
+		$pusher->diff            = array( 'total_changes' => 2 );
+
+		$cron->handle_auto_push();
+
+		$this->assertSame( array(), $pusher->pushed );
+	}
+
+	/**
+	 * An opted-in repository with local changes is pushed once, with the
+	 * auto-sync message, and without forcing or overriding the branch.
+	 */
+	public function test_auto_push_pushes_an_opted_in_repository_with_changes(): void {
+		Functions\when( 'get_option' )->justReturn( array() );
+
+		list( $cron, , $pusher ) = $this->scheduler( array( array( 'id' => 'theme-one', 'auto_push' => true ) ) );
+		$pusher->diff            = array( 'total_changes' => 3 );
+
+		$cron->handle_auto_push();
+
+		$this->assertCount( 1, $pusher->pushed );
+		$this->assertSame( 'theme-one', $pusher->pushed[0][0] );
+		$this->assertStringStartsWith( 'Puck auto-sync:', $pusher->pushed[0][1] );
+		$this->assertSame( '', $pusher->pushed[0][2], 'Auto-push must use the repository branch.' );
+		$this->assertFalse( $pusher->pushed[0][3], 'Auto-push must never force.' );
+	}
+
+	/**
+	 * Nothing changed locally means nothing to push.
+	 */
+	public function test_auto_push_skips_an_opted_in_repository_with_no_changes(): void {
+		Functions\when( 'get_option' )->justReturn( array() );
+
+		list( $cron, , $pusher ) = $this->scheduler( array( array( 'id' => 'theme-one', 'auto_push' => true ) ) );
+		$pusher->diff            = array( 'total_changes' => 0 );
+
+		$cron->handle_auto_push();
+
+		$this->assertSame( array(), $pusher->pushed );
+	}
+
+	/**
+	 * A deploy already queued for a repository wins; auto-push must yield to it
+	 * rather than racing the same target directory.
+	 */
+	public function test_auto_push_yields_to_an_in_flight_deploy(): void {
+		Functions\when( 'get_option' )->justReturn(
+			array(
+				'theme-one' => array( 'status' => \Puck_Deploy_Queue::STATUS_PENDING ),
+			)
+		);
+
+		list( $cron, , $pusher ) = $this->scheduler( array( array( 'id' => 'theme-one', 'auto_push' => true ) ) );
+		$pusher->diff            = array( 'total_changes' => 2 );
+
+		$cron->handle_auto_push();
+
+		$this->assertSame( array(), $pusher->pushed );
 	}
 
 	/**

@@ -6,6 +6,20 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **Opt-in auto-push (`auto_push`)**, off by default. `Puck_Cron::handle_auto_push()` runs on the existing `auto_sync_interval` and commits local file changes for repositories that opted in, with the message `Puck auto-sync: <n> file change(s)`. It never force-pushes, skips an empty diff without writing audit noise, and skips a repository while a deploy job for it is `pending`/`running` so a tree mid-replacement is never committed. The flag existed in the schema and was rendered as a `data-auto-push` attribute but had no consumer; the settings modal now carries a toggle beside auto-deploy, and `wp puck status` reports it.
+- **Both repo automations are now opt-in.** The auto-deploy checkbox is no longer pre-checked when connecting a repository, matching the production posture already stated in `DEPLOYMENT.md`.
+
+### Fixed
+
+- **A push from this install no longer redeploys itself.** The provider webhook for a commit this install just pushed used to queue a full backup + archive reinstall of the revision already on disk. `Puck_Deploy_Queue::needs_deploy()` now compares the target against `last_deployed_sha`: the webhook answers `200 {queued:false, reason:"already_current"}`, and a job that reaches the worker after another path installed its revision ends as `skipped` instead of reinstalling. The comparison is in one predicate used by both entry points.
+- **A deploy now re-baselines the manifest.** `Puck_Repository_Registry::refresh_manifest()` records the deployed tree after a successful install, narrowed to the file list the staged package contained (captured at `upgrader_source_selection`, relative to the staged root, so provider wrapper folders make no difference). Previously only a push wrote a baseline, so the first push after an inbound deploy reported the entire deployed tree as local changes and committed it back. The narrowing keeps a local-only file that predates the deploy visible as a change instead of adopting it as synced; a package list that matches nothing on disk falls back to the full scan and writes an audit row. It refuses to write an empty tree.
+
+---
+
 ## [1.1.0] — 2026-11-06
 
 **Runtime version constant:** `PUCK_VERSION` = `1.1.0`

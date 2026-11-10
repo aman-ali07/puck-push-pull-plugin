@@ -394,6 +394,70 @@ class Puck_Repository_Registry {
 	}
 
 	/**
+	 * Re-baselines the manifest to the tree currently on disk.
+	 *
+	 * The manifest records the tree this install and its remote agree on. After a
+	 * deploy the local tree is the deployed revision, so without this the next
+	 * push reports the whole deployed tree as local changes and commits it back.
+	 *
+	 * When the deployed package's file list is known, only those paths are
+	 * recorded. A directory rescan alone would adopt files that were already
+	 * local-only when the deploy landed as "already synced", and they would never
+	 * be pushed until they changed again — the opposite of the intent.
+	 *
+	 * An empty result is never saved: that is the "renamed folder" accident, and a
+	 * baseline of nothing would make the next push empty the remote.
+	 *
+	 * @param string             $id    Repository ID.
+	 * @param string             $sha   Revision the tree was deployed from.
+	 * @param array<int, string> $paths Package paths, when the caller knows them.
+	 * @return void
+	 */
+	public function refresh_manifest( $id, $sha, array $paths = array() ) {
+		if ( null === $this->scanner ) {
+			return;
+		}
+
+		$repo = $this->get( $id );
+		if ( ! $repo ) {
+			return;
+		}
+
+		$dir = $this->get_entity_path( $repo );
+		if ( ! is_dir( $dir ) ) {
+			return;
+		}
+
+		$tree = $this->scanner->scan_directory( $dir );
+
+		if ( ! empty( $paths ) ) {
+			$package_tree = array_intersect_key( $tree, array_flip( $paths ) );
+
+			if ( empty( $package_tree ) ) {
+				// The package list matched nothing on disk, which means it described a
+				// different layout than the one installed. Falling back to the full scan
+				// is the old, looser behaviour: better than leaving a stale baseline
+				// that makes the next push re-commit the deployed tree, but worth an
+				// audit row so the mismatch is not silent.
+				Puck_Audit_Logger::log(
+					$id,
+					Puck_Audit_Logger::ACTION_PULL,
+					Puck_Audit_Logger::STATUS_SKIPPED,
+					'Manifest baseline fell back to the deployed directory: the package file list matched none of it.'
+				);
+			} else {
+				$tree = $package_tree;
+			}
+		}
+
+		if ( empty( $tree ) ) {
+			return;
+		}
+
+		$this->scanner->save_manifest( $id, (string) $sha, $tree );
+	}
+
+	/**
 	 * Returns the repositories whose stored token can no longer be opened.
 	 *
 	 * A payload that will not decrypt is not the same state as no payload: the

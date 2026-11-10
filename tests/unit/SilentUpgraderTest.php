@@ -112,6 +112,13 @@ final class SilentUpgraderTest extends TestCase {
 			public $revisions = array();
 
 			/**
+			 * Manifest re-baselines the upgrader requested.
+			 *
+			 * @var array
+			 */
+			public $manifests = array();
+
+			/**
 			 * @param string $dir    Entity directory.
 			 * @param array  $states Revision states.
 			 */
@@ -158,6 +165,18 @@ final class SilentUpgraderTest extends TestCase {
 
 				return true;
 			}
+
+			/**
+			 * Records the requested re-baseline without touching the manifest table.
+			 *
+			 * @param string             $id    Repository ID.
+			 * @param string             $sha   Deployed revision.
+			 * @param array<int, string> $paths Package paths, when known.
+			 * @return void
+			 */
+			public function refresh_manifest( $id, $sha, array $paths = array() ) {
+				$this->manifests[] = array( $id, $sha, $paths );
+			}
 		};
 	}
 
@@ -196,6 +215,11 @@ final class SilentUpgraderTest extends TestCase {
 		$this->assertTrue( $result );
 		$this->assertSame( 'remote999', trim( (string) file_get_contents( $dir . '/.gitcommit' ) ), 'The stamp must record what is on disk, not what was pushed.' );
 		$this->assertSame( array( array( 'deployed' => 'remote999' ) ), $registry->revisions, 'Only the deployed state may be recorded by a deploy.' );
+		$this->assertSame(
+			array( array( 'theme-demo-theme', 'remote999', array() ) ),
+			$registry->manifests,
+			'The deployed tree must become the baseline, or the next push commits it straight back. The fixture upgrader never stages a package, so no file list is available.'
+		);
 
 		unlink( $dir . '/style.css' );
 		unlink( $dir . '/.gitcommit' );
