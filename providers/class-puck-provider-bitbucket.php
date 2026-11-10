@@ -229,9 +229,8 @@ class Puck_Provider_Bitbucket extends Puck_Abstract_Provider {
 	 * @return array Filtered args.
 	 */
 	public function filter_http_args( array $args, string $url, array $config ) {
-		if ( false !== strpos( $url, 'bitbucket.org' ) ) {
-			$headers         = $this->get_auth_headers( $config );
-			$args['headers'] = array_merge( $args['headers'], $headers );
+		if ( false !== strpos( $url, 'bitbucket.org' ) && $this->url_targets_path( $url, '/' . $config['owner'] . '/' . $config['repo_name'] ) ) {
+			$args = $this->merge_request_headers( $args, $this->get_auth_headers( $config ) );
 		}
 		return $args;
 	}

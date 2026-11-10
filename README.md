@@ -314,12 +314,13 @@ Current results, all executed locally:
 
 | Suite | Result |
 |---|---|
-| Lint | 75 PHP files, 0 syntax errors |
-| Unit | **159 tests / 475 assertions** |
+| Lint | 76 PHP files, 0 syntax errors |
+| Unit | **178 tests / 521 assertions** |
 | PHPCS | 0 errors, 0 warnings |
 | PHPStan level 5 | 0 errors |
 | E2E (PHP 8.2 / MariaDB) | **7 passed / 0 failed** — 47 checks |
 | E2E floors (PHP 7.4.32 / WP 6.0.3) | **3 passed / 0 failed** |
+| Live provider round trip (GitHub) | **18/18 checks, run twice** against a disposable private repository |
 | Release gate | 18 checks, 0 failed |
 | Packaged zip install | Activates on clean WordPress, creates all tables |
 
@@ -340,11 +341,21 @@ This section exists because a status table that only lists successes is not info
 - Activation, schema, idempotency, upgrade path and backup guards on the declared PHP 7.4 /
   WordPress 6.0 floor, on that interpreter.
 - The built zip installing and activating on a clean WordPress with no source tree mounted.
+- **A live GitHub round trip**: connection test, branch read, create/update/delete commits each
+  read back through the contents API, archive URL construction, auth withheld from the download
+  host, webhook signature acceptance/rejection, and a full push through the secret vault and the
+  manifest baseline. `tests/e2e/provider-live.php` against a disposable private repository,
+  **18/18 checks on two consecutive runs**.
 
 **Not verified, and should not be claimed:**
 
-- **No live provider API has been exercised.** Contract tests pin request shapes and error
-  handling with mocked HTTP; they cannot prove a live service accepts them.
+- **Only GitHub has been exercised against a live API.** GitLab, Bitbucket, Gitea, Codeberg,
+  Azure DevOps and AWS CodeCommit are covered by contract tests with mocked HTTP; no live record
+  exists for them. `tests/e2e/README.md` keeps their result rows blank on purpose.
+- **No live provider *deploy*.** The push half is verified for GitHub; downloading a package from
+  a live provider and installing it is not. The deploy path is proved with locally built packages.
+- **No provider-delivered webhook.** Signatures are verified with a real HMAC locally, not by a
+  delivery from the provider.
 - **No multi-host concurrency.** Locking is proved for concurrent processes on one host against
   one database, not across servers.
 - **No screenshots or directory assets** — not built yet.

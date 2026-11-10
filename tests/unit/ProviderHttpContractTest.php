@@ -158,6 +158,78 @@ final class ProviderHttpContractTest extends TestCase {
 	}
 
 	/**
+	 * `filter_http_args()` runs on *every* HTTP request through the
+	 * `http_request_args` hook, including the drivers' own calls. Overwriting the
+	 * caller's `Accept` turned `get_file_content()` (which asks for the raw media
+	 * type) into a JSON metadata read whose body the driver then discarded, so
+	 * every read returned an empty string as soon as one repository was
+	 * registered.
+	 */
+	public function test_github_filter_http_args_preserves_the_callers_accept_header(): void {
+		$driver = new \Puck_Provider_GitHub();
+		$config = $this->config( 'github' );
+
+		$args = $driver->filter_http_args(
+			array( 'headers' => array( 'Accept' => 'application/vnd.github.v3.raw' ) ),
+			'https://api.github.com/repos/acme/demo-repo/contents/style.css?ref=main',
+			$config
+		);
+
+		$this->assertSame( 'application/vnd.github.v3.raw', $args['headers']['Accept'] );
+		$this->assertSame( 'Bearer test-token-value', $args['headers']['Authorization'] );
+	}
+
+	/**
+	 * With several repositories on one host, the token of the last one iterated
+	 * used to be attached to every request on that host, so a private package
+	 * download could authenticate as the wrong repository.
+	 */
+	public function test_github_filter_http_args_does_not_authenticate_another_repository(): void {
+		$driver = new \Puck_Provider_GitHub();
+
+		$args = $driver->filter_http_args(
+			array( 'headers' => array() ),
+			'https://api.github.com/repos/someone-else/other-repo/zipball/main',
+			$this->config( 'github' )
+		);
+
+		$this->assertArrayNotHasKey( 'Authorization', $args['headers'] );
+	}
+
+	public function test_gitea_filter_http_args_matches_only_its_own_repository(): void {
+		$driver = new \Puck_Provider_Gitea();
+		$config = $this->config( 'gitea' );
+
+		$own = $driver->filter_http_args( array( 'headers' => array() ), 'https://gitea.com/api/v1/repos/acme/demo-repo/archive/main.zip', $config );
+		$this->assertSame( 'token test-token-value', $own['headers']['Authorization'] );
+
+		$other = $driver->filter_http_args( array( 'headers' => array() ), 'https://gitea.com/api/v1/repos/someone-else/other-repo/archive/main.zip', $config );
+		$this->assertArrayNotHasKey( 'Authorization', $other['headers'] );
+	}
+
+	public function test_gitlab_filter_http_args_matches_only_its_own_project(): void {
+		$driver = new \Puck_Provider_GitLab();
+		$config = $this->config( 'gitlab' );
+
+		$own = $driver->filter_http_args( array( 'headers' => array() ), 'https://gitlab.com/api/v4/projects/acme%2Fdemo-repo/repository/archive.zip?sha=main', $config );
+		$this->assertSame( 'test-token-value', $own['headers']['PRIVATE-TOKEN'] );
+
+		$other = $driver->filter_http_args( array( 'headers' => array() ), 'https://gitlab.com/api/v4/projects/other%2Frepo/repository/archive.zip?sha=main', $config );
+		$this->assertArrayNotHasKey( 'PRIVATE-TOKEN', $other['headers'] );
+	}
+
+	public function test_bitbucket_filter_http_args_matches_only_its_own_repository(): void {
+		$driver = new \Puck_Provider_Bitbucket();
+		$config = $this->config( 'bitbucket' );
+
+		$own = $driver->filter_http_args( array( 'headers' => array() ), 'https://bitbucket.org/acme/demo-repo/get/main.zip', $config );
+		$this->assertArrayHasKey( 'Authorization', $own['headers'] );
+
+		$other = $driver->filter_http_args( array( 'headers' => array() ), 'https://bitbucket.org/someone-else/other-repo/get/main.zip', $config );
+		$this->assertArrayNotHasKey( 'Authorization', $other['headers'] );
+	}
+
+	/**
 	 * SSL verification is enforced by default but skipped for local hosts; the
 	 * method is protected, so it is exercised through reflection.
 	 *

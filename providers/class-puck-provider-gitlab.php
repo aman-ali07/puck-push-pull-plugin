@@ -240,14 +240,14 @@ class Puck_Provider_GitLab extends Puck_Abstract_Provider {
 	public function filter_http_args( array $args, string $url, array $config ) {
 		$api_prefix = $this->get_api_base( $config );
 
-		if ( 0 === strpos( $url, $api_prefix ) ) {
+		if ( 0 === strpos( $url, $api_prefix ) && $this->url_targets_path( $url, '/projects/' . $this->get_project_id( $config ) ) ) {
 			$token = isset( $config['token'] ) ? $config['token'] : '';
 			if ( empty( $token ) && ! empty( $config['encrypted_token'] ) ) {
 				$token = Puck_Secret_Vault::decrypt( $config['encrypted_token'] );
 			}
 
 			if ( ! empty( $token ) ) {
-				$args['headers']['PRIVATE-TOKEN'] = $token;
+				$args = $this->merge_request_headers( $args, array( 'PRIVATE-TOKEN' => $token ) );
 			}
 		}
 

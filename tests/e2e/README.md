@@ -122,16 +122,20 @@ MariaDB cannot both win.
 
 ## What it does not prove
 
-- **Provider sync.** Pushing, pulling, and deploying against GitHub, GitLab, and
-  the other six drivers needs real credentials and a disposable repository. Those
-  drivers are covered only by contract tests with mocked HTTP.
-- **A real theme or plugin installation.** The upgrader path is exercised in unit
-  tests through a scripted double, not by installing a package.
-- **The webhook flow.** Signature verification is unit-tested per driver; no real
-  delivery is replayed here.
+- **Provider sync, except GitHub push.** GitHub push, commit read-back and raw
+  file reads are verified live by `provider-live.php` (see the results table
+  below). The other six drivers are covered only by contract tests with mocked
+  HTTP, and no driver has been exercised for the *deploy* half of sync against a
+  live remote.
+- **A real theme or plugin installation from a provider.** The deploy section
+  drives the real `Plugin_Upgrader` with locally built fixture packages; it does
+  not download a package from a live provider.
+- **A provider-delivered webhook.** Signature verification is unit-tested per
+  driver and exercised with a real HMAC by the live harness, but no delivery is
+  replayed from the provider itself.
 
-Do not describe a release as end-to-end verified until the gaps above are closed
-by a disposable repository per provider.
+Do not describe a release as end-to-end verified for a driver until its row in
+the results table below is filled in.
 
 ## Per-provider live verification
 
@@ -169,13 +173,56 @@ Record the outcome so "implemented" and "verified" stay distinguishable:
 
 | Driver | Date | WordPress / PHP | Result | Notes |
 |---|---|---|---|---|
-| GitHub |  |  |  |  |
+| GitHub | 2026-11-10 | 7.1.4 / 8.2 | **18/18 checks, run twice** | `tests/e2e/provider-live.php` against a disposable private repo. Push, read-back, archive URL, webhook HMAC, full `execute_push()` through the vault and manifest. |
 | GitLab |  |  |  |  |
 | Bitbucket |  |  |  |  |
 | Gitea |  |  |  |  |
 | Codeberg |  |  |  |  |
 | Azure DevOps |  |  |  |  |
 | AWS CodeCommit |  |  |  |  |
+
+A blank row means **not exercised against a live API**, not "probably fine".
+
+### Executable harness
+
+`provider-live.php` automates steps 1 and 2 of the runbook, plus the request
+construction around them. It is a `wp eval-file` script, so it runs inside the
+stack and reaches the plugin's real classes.
+
+```bash
+# From tests/e2e, with the stack up and WordPress installed.
+# `-e VAR` without a value forwards the variable from the shell, so the token
+# never appears in the process list or shell history.
+PUCK_LIVE_TOKEN="$(gh auth token)" docker compose run -T --rm --no-deps \
+  -e PUCK_LIVE_PROVIDER=github \
+  -e PUCK_LIVE_TOKEN \
+  -e PUCK_LIVE_OWNER=your-account \
+  -e PUCK_LIVE_REPO=disposable-repo \
+  -e PUCK_LIVE_BRANCH=main \
+  cli eval-file wp-content/plugins/puck-push-pull/tests/e2e/provider-live.php
+```
+
+Read the trailing `PROVIDER_SUMMARY checks=N failures=M` line; `wp eval-file`
+cannot set the process exit code, so the shell exit status is not the verdict.
+Then **delete the disposable repository**.
+
+What it proves: `test_connection`; a branch read; create / update / delete
+commits each read back through the contents API; the archive URL; that auth is
+withheld from the download host; webhook signature acceptance, tampering, and a
+wrong secret; and a full `Puck_Push_Manager::execute_push()` with the token
+stored through `Puck_Secret_Vault` and the baseline written to `puck_manifests`.
+
+What it does not prove: a webhook delivered by the provider itself (the HMAC is
+computed locally), and the deploy half of step 3 — the real `Plugin_Upgrader`
+path is covered by `run.sh`, but against a local package, not a live remote.
+
+Two harness notes, both learned the hard way:
+- The contents API can serve the previous tree for a moment after a commit, so
+  read-backs go through `puck_live_read_until()` with a retry. This is provider
+  caching, not a plugin defect.
+- The run must be repeatable. The second run of this harness is what exposed
+  ISSUE-29 and ISSUE-30: a baseline left behind by a previous run made the next
+  push a no-op, and a header-rewriting download filter broke raw file reads.
 
 ## Status
 

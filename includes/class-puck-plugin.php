@@ -151,8 +151,11 @@ final class Puck_Plugin {
 	 */
 	private function boot() {
 		// Initialize Core Services.
-		$this->registry           = new Puck_Repository_Registry();
-		$this->scanner            = new Puck_Manifest_Scanner();
+		// The registry owns each repository's manifest baseline, so it is built
+		// after the scanner and can purge that derived state on delete or re-target.
+		$this->scanner  = new Puck_Manifest_Scanner();
+		$this->registry = new Puck_Repository_Registry( $this->scanner );
+
 		$this->backup_manager     = new Puck_Backup_Manager();
 		$this->folder_normalizer  = new Puck_Folder_Normalizer( $this->registry );
 		$this->silent_upgrader    = new Puck_Silent_Upgrader( $this->registry, $this->backup_manager );

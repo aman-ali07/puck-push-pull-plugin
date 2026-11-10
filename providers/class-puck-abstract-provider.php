@@ -93,6 +93,52 @@ abstract class Puck_Abstract_Provider implements Puck_Git_Provider_Interface {
 	}
 
 	/**
+	 * Whether a URL path addresses one specific repository.
+	 *
+	 * `filter_http_args()` runs on *every* HTTP request, not only package
+	 * downloads, so it must attach a repository's credentials only to that
+	 * repository's own URLs. Matching is segment-aware: a repository named
+	 * `demo` must not match the path of `demo-extra`.
+	 *
+	 * @param string $url  Full request URL.
+	 * @param string $path Path needle, e.g. '/repos/acme/demo-repo'.
+	 * @return bool
+	 */
+	protected function url_targets_path( $url, $path ) {
+		$pos = stripos( $url, $path );
+
+		if ( false === $pos ) {
+			return false;
+		}
+
+		// isset() is false past the end of the string, so a URL that ends exactly
+		// at the repository path still matches.
+		$next = $pos + strlen( $path );
+
+		return ! isset( $url[ $next ] ) || '/' === $url[ $next ] || '?' === $url[ $next ];
+	}
+
+	/**
+	 * Adds authentication headers without overriding headers the caller set.
+	 *
+	 * The caller knows what it asked for: a raw-file read sends
+	 * `Accept: application/vnd.github.v3.raw`, and replacing that with JSON made
+	 * the driver parse a metadata document and return an empty body. An explicit
+	 * `Authorization` from a driver's own request must likewise win.
+	 *
+	 * @param array $args    Request arguments.
+	 * @param array $headers Headers to add when the caller supplied none.
+	 * @return array
+	 */
+	protected function merge_request_headers( array $args, array $headers ) {
+		$existing = isset( $args['headers'] ) && is_array( $args['headers'] ) ? $args['headers'] : array();
+
+		$args['headers'] = array_merge( $headers, $existing );
+
+		return $args;
+	}
+
+	/**
 	 * Determines whether SSL verification should be enforced.
 	 *
 	 * @param string $url Target URL.

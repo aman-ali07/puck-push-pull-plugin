@@ -256,6 +256,25 @@ class Puck_Manifest_Scanner {
 	}
 
 	/**
+	 * Deletes the baseline manifest for a repository.
+	 *
+	 * The manifest is derived state: it records what this install last pushed for
+	 * one target. It must disappear with the repository, or a later repository
+	 * reusing the same ID inherits a tree it never pushed and every push reports
+	 * "No local file changes detected" against an empty remote.
+	 *
+	 * @param string $repo_id Repository ID.
+	 * @return bool True when the row is gone or never existed.
+	 */
+	public function delete_manifest( $repo_id ) {
+		global $wpdb;
+		$table = $wpdb->prefix . 'puck_manifests';
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- deletes a row from the plugin's own table; the table name is derived from $wpdb->prefix and cannot be a placeholder.
+		return false !== $wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE repo_id = %s", $repo_id ) );
+	}
+
+	/**
 	 * Loads baseline manifest from database.
 	 *
 	 * @param string $repo_id Repository ID.

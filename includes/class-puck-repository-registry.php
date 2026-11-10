@@ -45,6 +45,25 @@ class Puck_Repository_Registry {
 	private $repositories = null;
 
 	/**
+	 * Manifest scanner, used to purge the baseline that belongs to a repository
+	 * when that repository is deleted or re-pointed at a different target.
+	 *
+	 * Optional so the registry stays constructible without the database layer.
+	 *
+	 * @var Puck_Manifest_Scanner|null
+	 */
+	private $scanner;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param Puck_Manifest_Scanner|null $scanner Manifest scanner.
+	 */
+	public function __construct( $scanner = null ) {
+		$this->scanner = $scanner;
+	}
+
+	/**
 	 * Loads all registered repositories.
 	 *
 	 * @return array<string, array>
@@ -212,7 +231,18 @@ class Puck_Repository_Registry {
 		$all[ $id ] = $normalized;
 
 		$this->repositories = $all;
-		return update_option( self::OPTION_REPOSITORIES, $all );
+		$saved              = update_option( self::OPTION_REPOSITORIES, $all );
+
+		// The manifest records what this install last pushed for one target. A new
+		// record cannot have one, and an edit that changes the entity or its remote
+		// makes the stored tree describe somewhere else — either way the row must
+		// go, or the next push compares new files against a foreign baseline and
+		// reports "No local file changes detected" for a repository that is empty.
+		if ( $saved && ( empty( $existing ) || $this->target_identity( $existing ) !== $this->target_identity( $normalized ) ) ) {
+			$this->purge_manifest( $id );
+		}
+
+		return $saved;
 	}
 
 	/**
@@ -222,13 +252,58 @@ class Puck_Repository_Registry {
 	 * @return bool
 	 */
 	public function delete( $id ) {
-		$all = $this->get_all();
-		if ( isset( $all[ $id ] ) ) {
+		$all     = $this->get_all();
+		$existed = isset( $all[ $id ] );
+		$saved   = false;
+
+		if ( $existed ) {
 			unset( $all[ $id ] );
 			$this->repositories = $all;
-			return update_option( self::OPTION_REPOSITORIES, $all );
+			$saved              = update_option( self::OPTION_REPOSITORIES, $all );
 		}
-		return false;
+
+		// Purged even when no option record remains: an orphan left by an earlier
+		// delete must still be clearable, and deleting an unknown ID is harmless.
+		$this->purge_manifest( $id );
+
+		return $saved;
+	}
+
+	/**
+	 * Returns the fields that decide which target a manifest describes.
+	 *
+	 * A baseline is only meaningful for the entity directory and the remote it
+	 * was pushed to; changing any of these invalidates it.
+	 *
+	 * @param array $repo Repository record.
+	 * @return array
+	 */
+	private function target_identity( array $repo ) {
+		$metadata = isset( $repo['metadata'] ) && is_array( $repo['metadata'] ) ? $repo['metadata'] : array();
+		ksort( $metadata );
+
+		return array(
+			isset( $repo['type'] ) ? (string) $repo['type'] : '',
+			isset( $repo['slug'] ) ? (string) $repo['slug'] : '',
+			isset( $repo['provider'] ) ? (string) $repo['provider'] : '',
+			isset( $repo['owner'] ) ? (string) $repo['owner'] : '',
+			isset( $repo['repo_name'] ) ? (string) $repo['repo_name'] : '',
+			isset( $repo['branch'] ) ? (string) $repo['branch'] : '',
+			$metadata,
+		);
+	}
+
+	/**
+	 * Deletes the stored baseline manifest for a repository, when a scanner is
+	 * available.
+	 *
+	 * @param string $id Repository ID.
+	 * @return void
+	 */
+	private function purge_manifest( $id ) {
+		if ( null !== $this->scanner ) {
+			$this->scanner->delete_manifest( $id );
+		}
 	}
 
 	/**

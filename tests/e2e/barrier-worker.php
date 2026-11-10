@@ -61,11 +61,11 @@ switch ( $puck_barrier_mode ) {
 		$puck_barrier_lock = Puck_Operation_Lock::acquire( $puck_barrier_repo, 'barrier' );
 		$puck_barrier_won  = is_string( $puck_barrier_lock );
 
-		// Released so a kept stack can be re-run; releasing is not what is
-		// being measured.
-		if ( $puck_barrier_won ) {
-			Puck_Operation_Lock::release( $puck_barrier_repo, $puck_barrier_lock );
-		}
+		// Deliberately not released here. Releasing inside the contender re-opens
+		// the race: the winner can free the row before a slower contender reaches
+		// its INSERT, and that contender then "wins" too — which is a property of
+		// the test, not of the lock. `barrier-clear.php` removes the row after all
+		// contenders have exited.
 		break;
 
 	default:

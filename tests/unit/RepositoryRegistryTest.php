@@ -10,12 +10,23 @@ declare( strict_types=1 );
 namespace Puck\Tests\Unit;
 
 use Brain\Monkey\Functions;
+use Puck\Tests\Support\WpdbStub;
 use Puck\Tests\TestCase;
 
 final class RepositoryRegistryTest extends TestCase {
 
+	/** @var WpdbStub */
+	private $wpdb;
+
 	protected function setUp(): void {
 		parent::setUp();
+
+		// Saving can reach the audit logger (an undecryptable token is reported),
+		// and deleting can reach the manifest table, so every test here needs its
+		// own database double. A nil global made the audit test depend on one
+		// leaked by an earlier test class, which is why it failed when run alone.
+		$this->wpdb      = new WpdbStub();
+		$GLOBALS['wpdb'] = $this->wpdb;
 
 		Functions\when( 'sanitize_key' )->returnArg();
 		Functions\when( 'sanitize_file_name' )->returnArg();
@@ -337,5 +348,149 @@ final class RepositoryRegistryTest extends TestCase {
 		$row = $captured['theme-demo-theme'];
 		$this->assertSame( 'ghp_new_token', \Puck_Secret_Vault::decrypt( $row['encrypted_token'] ) );
 		$this->assertSame( str_repeat( 'b', 64 ), $row['webhook_secret'] );
+	}
+
+	/**
+	 * The manifest is the record of what this install last pushed. Deleting the
+	 * repository must delete it too: a later repository with the same ID would
+	 * otherwise inherit a baseline that makes its first push a no-op.
+	 */
+	public function test_delete_purges_the_manifest_baseline(): void {
+		Functions\when( 'get_option' )->justReturn(
+			array(
+				'theme-demo-theme' => array(
+					'type' => 'theme',
+					'slug' => 'demo-theme',
+				),
+			)
+		);
+		Functions\expect( 'update_option' )->once()->andReturn( true );
+
+		$registry = new \Puck_Repository_Registry( new \Puck_Manifest_Scanner() );
+
+		$this->assertTrue( $registry->delete( 'theme-demo-theme' ) );
+		$this->assertContains( "DELETE FROM wp_puck_manifests WHERE repo_id = 'theme-demo-theme'", $this->wpdb->queries );
+	}
+
+	/**
+	 * A manifest row left behind by an earlier delete must be removable even when
+	 * the option record is already gone, or the orphan is permanent.
+	 */
+	public function test_delete_purges_a_baseline_whose_repository_is_already_gone(): void {
+		Functions\when( 'get_option' )->justReturn( array() );
+		Functions\expect( 'update_option' )->never();
+
+		$registry = new \Puck_Repository_Registry( new \Puck_Manifest_Scanner() );
+
+		$this->assertFalse( $registry->delete( 'theme-demo-theme' ) );
+		$this->assertContains( "DELETE FROM wp_puck_manifests WHERE repo_id = 'theme-demo-theme'", $this->wpdb->queries );
+	}
+
+	/**
+	 * Registering a brand-new repository cannot have a baseline: nothing was ever
+	 * pushed from this install for that ID.
+	 */
+	public function test_registering_a_new_repository_purges_an_orphaned_baseline(): void {
+		Functions\when( 'get_option' )->justReturn( array() );
+		Functions\expect( 'update_option' )->once()->andReturn( true );
+
+		$registry = new \Puck_Repository_Registry( new \Puck_Manifest_Scanner() );
+
+		$this->assertTrue(
+			$registry->save(
+				array(
+					'id'        => 'theme-demo-theme',
+					'type'      => 'theme',
+					'slug'      => 'demo-theme',
+					'provider'  => 'github',
+					'owner'     => 'owner',
+					'repo_name' => 'repo',
+				)
+			)
+		);
+
+		$this->assertContains( "DELETE FROM wp_puck_manifests WHERE repo_id = 'theme-demo-theme'", $this->wpdb->queries );
+	}
+
+	/**
+	 * Re-pointing a repository at a different remote leaves a baseline that
+	 * describes the old destination, so the next push compares against the wrong
+	 * tree and reports "No local file changes detected" for an empty repository.
+	 */
+	public function test_repointing_a_repository_to_another_remote_purges_the_baseline(): void {
+		Functions\when( 'get_option' )->justReturn(
+			array(
+				'theme-demo-theme' => array(
+					'id'         => 'theme-demo-theme',
+					'type'       => 'theme',
+					'slug'       => 'demo-theme',
+					'provider'   => 'github',
+					'owner'      => 'old-owner',
+					'repo_name'  => 'repo',
+					'branch'     => 'main',
+					'webhook_secret' => str_repeat( 'b', 64 ),
+				),
+			)
+		);
+		Functions\expect( 'update_option' )->once()->andReturn( true );
+
+		$registry = new \Puck_Repository_Registry( new \Puck_Manifest_Scanner() );
+
+		$this->assertTrue(
+			$registry->save(
+				array(
+					'id'        => 'theme-demo-theme',
+					'type'      => 'theme',
+					'slug'      => 'demo-theme',
+					'provider'  => 'github',
+					'owner'     => 'new-owner',
+					'repo_name' => 'repo',
+					'branch'    => 'main',
+				)
+			)
+		);
+
+		$this->assertContains( "DELETE FROM wp_puck_manifests WHERE repo_id = 'theme-demo-theme'", $this->wpdb->queries );
+	}
+
+	/**
+	 * Saving an unchanged target — a status update, a revision record, or a
+	 * re-submitted form — must keep the baseline, or every edit forces a full
+	 * re-upload of the whole entity.
+	 */
+	public function test_saving_the_same_target_keeps_the_baseline(): void {
+		Functions\when( 'get_option' )->justReturn(
+			array(
+				'theme-demo-theme' => array(
+					'id'             => 'theme-demo-theme',
+					'type'           => 'theme',
+					'slug'           => 'demo-theme',
+					'provider'       => 'github',
+					'owner'          => 'owner',
+					'repo_name'      => 'repo',
+					'branch'         => 'main',
+					'webhook_secret' => str_repeat( 'b', 64 ),
+				),
+			)
+		);
+		Functions\expect( 'update_option' )->once()->andReturn( true );
+
+		$registry = new \Puck_Repository_Registry( new \Puck_Manifest_Scanner() );
+
+		$this->assertTrue(
+			$registry->save(
+				array(
+					'id'        => 'theme-demo-theme',
+					'type'      => 'theme',
+					'slug'      => 'demo-theme',
+					'provider'  => 'github',
+					'owner'     => 'owner',
+					'repo_name' => 'repo',
+					'branch'    => 'main',
+				)
+			)
+		);
+
+		$this->assertNotContains( "DELETE FROM wp_puck_manifests WHERE repo_id = 'theme-demo-theme'", $this->wpdb->queries );
 	}
 }

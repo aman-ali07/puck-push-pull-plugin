@@ -45,7 +45,7 @@ Puck Push & Pull connects a WordPress theme or plugin to a Git repository. Push 
 
 = Which Git providers have actually been tested? =
 
-All seven drivers (GitHub, GitLab, Bitbucket, Gitea, Codeberg, Azure DevOps and AWS CodeCommit) are implemented against the same provider interface and covered by contract tests with mocked HTTP. No live round trip — push, webhook delivery and deploy against a real repository — has been recorded for any of them yet, so "implemented" is not the same as "verified against the real service". If one misbehaves, please open a provider report — that report is what turns "implemented" into "verified".
+All seven drivers (GitHub, GitLab, Bitbucket, Gitea, Codeberg, Azure DevOps and AWS CodeCommit) are implemented against the same provider interface and covered by contract tests with mocked HTTP. GitHub has additionally been exercised against the live API — connection, commit create/update/delete with read-back, archive URLs, webhook signatures and a full push from a real theme directory (`tests/e2e/provider-live.php`, 18/18 checks) — so for GitHub, "implemented" and "verified against the real service" are the same statement. The other six are still implemented-only: their live round trip needs a token and a disposable repository this release did not have. If one misbehaves, please open a provider report — that report is what turns "implemented" into "verified".
 
 = What happens if a deploy fails partway through? =
 

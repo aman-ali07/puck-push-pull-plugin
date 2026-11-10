@@ -222,9 +222,11 @@ class Puck_Provider_Azure extends Puck_Abstract_Provider {
 	 * @return array Filtered args.
 	 */
 	public function filter_http_args( array $args, string $url, array $config ) {
-		if ( false !== strpos( $url, 'dev.azure.com' ) ) {
-			$headers         = $this->get_auth_headers( $config );
-			$args['headers'] = array_merge( $args['headers'], $headers );
+		// get_api_base() already contains the organisation, project and repository,
+		// so this scopes the credentials to one repository even though the archive
+		// URL is project-wide.
+		if ( 0 === strpos( $url, $this->get_api_base( $config ) ) ) {
+			$args = $this->merge_request_headers( $args, $this->get_auth_headers( $config ) );
 		}
 		return $args;
 	}

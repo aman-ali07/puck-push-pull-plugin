@@ -229,16 +229,23 @@ class Puck_Provider_GitHub extends Puck_Abstract_Provider {
 	public function filter_http_args( array $args, string $url, array $config ) {
 		$api_prefix = $this->get_api_base( $config );
 
-		// Inject authorization for api.github.com calls.
-		if ( 0 === strpos( $url, $api_prefix ) && false === strpos( $url, 'codeload.github.com' ) ) {
+		// Inject authorization for this repository's API calls only. This hook runs
+		// on every HTTP request, so matching the host alone would attach the last
+		// registered repository's token to another repository on the same host.
+		if ( 0 === strpos( $url, $api_prefix ) && $this->url_targets_path( $url, '/repos/' . $config['owner'] . '/' . $config['repo_name'] ) ) {
 			$token = isset( $config['token'] ) ? $config['token'] : '';
 			if ( empty( $token ) && ! empty( $config['encrypted_token'] ) ) {
 				$token = Puck_Secret_Vault::decrypt( $config['encrypted_token'] );
 			}
 
 			if ( ! empty( $token ) ) {
-				$args['headers']['Authorization'] = 'Bearer ' . $token;
-				$args['headers']['Accept']        = 'application/vnd.github.v3+json';
+				$args = $this->merge_request_headers(
+					$args,
+					array(
+						'Authorization' => 'Bearer ' . $token,
+						'Accept'        => 'application/vnd.github.v3+json',
+					)
+				);
 			}
 		}
 
