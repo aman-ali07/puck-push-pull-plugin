@@ -168,10 +168,10 @@ class Puck_Cron {
 	 *
 	 * Opt-in only; runs on the existing `auto_sync_interval`, never force-pushes,
 	 * and yields to an in-flight deploy. Successful no-ops are not audited because
-	 * this runs on a schedule and would otherwise spam the log. A push that
-	 * returns an error is different: it is recorded on the repository status so
-	 * "enabled but unable to push" is visible instead of looking like "nothing
-	 * changed".
+	 * this runs on a schedule and would otherwise spam the log. A push that fails
+	 * is different: the push manager records it on the repository status and in
+	 * the audit log, once per distinct reason, so "enabled but unable to push" is
+	 * visible in both places without a row every interval.
 	 *
 	 * @return void
 	 */
@@ -195,23 +195,14 @@ class Puck_Cron {
 				continue;
 			}
 
-			// execute_push guards the missing directory, empty tree, oversized files
-			// and divergence. Divergence and the structural guards return without
-			// writing an audit row, so surface the failure on the status instead of
-			// discarding it: otherwise a repository that can never push is
-			// indistinguishable from one with nothing to push.
-			$result = $this->push_manager->execute_push(
+			// The push manager records a failure on the repository status *and* in
+			// the audit log, once per distinct reason (ISSUE-34). It does not need
+			// repeating here, and a second writer would re-stamp the message with a
+			// different prefix, which the dedupe would then read as a new reason.
+			$this->push_manager->execute_push(
 				$repo['id'],
 				sprintf( 'Puck auto-sync: %d file change(s)', (int) $diff['total_changes'] )
 			);
-
-			if ( is_wp_error( $result ) && 'puck_no_changes' !== $result->get_error_code() ) {
-				$this->registry->update_status(
-					$repo['id'],
-					'error',
-					'Auto-push failed: ' . $result->get_error_message()
-				);
-			}
 		}
 	}
 

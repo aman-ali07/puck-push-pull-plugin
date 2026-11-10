@@ -122,6 +122,40 @@ class Puck_Push_Manager {
 	}
 
 	/**
+	 * Records a failed push on the status and in the audit log, once per reason.
+	 *
+	 * A scheduled push that keeps failing for the same reason must leave one row,
+	 * not one per interval: the log then records the start of the outage and the
+	 * first success records its end, and neither is buried. So the reason is
+	 * compared with the one already on record and a repeat is a no-op.
+	 *
+	 * This is also why the structural guards that abort before the provider is
+	 * called are recorded here instead of staying silent. Silence made a
+	 * repository that can never push — divergence, a renamed folder, an emptied
+	 * directory — indistinguishable from one with nothing to push, and
+	 * `wp puck logs` could not explain why auto-push never succeeded (ISSUE-34).
+	 * The `status` field alone hid that from the log, and a row per interval would
+	 * have buried the one that mattered.
+	 *
+	 * @param array  $repo    Repository record as read before the push attempt.
+	 * @param string $repo_id Repository ID.
+	 * @param string $message Failure reason, without a per-run timestamp.
+	 * @return void
+	 */
+	private function record_push_failure( array $repo, $repo_id, $message ) {
+		$already_current = isset( $repo['status'], $repo['status_message'] )
+			&& 'error' === (string) $repo['status']
+			&& (string) $repo['status_message'] === $message;
+
+		if ( $already_current ) {
+			return;
+		}
+
+		Puck_Audit_Logger::log( $repo_id, Puck_Audit_Logger::ACTION_PUSH, Puck_Audit_Logger::STATUS_FAILED, $message );
+		$this->registry->update_status( $repo_id, 'error', $message );
+	}
+
+	/**
 	 * Runs the push while the target lock is held.
 	 *
 	 * @param array  $repo    Repository record.
@@ -138,6 +172,8 @@ class Puck_Push_Manager {
 
 		$provider = puck_push_pull()->get_provider( $repo['provider'] );
 		if ( ! $provider ) {
+			$this->record_push_failure( $repo, $repo_id, 'Push failed: the configured provider driver is not registered.' );
+
 			return new WP_Error( 'puck_provider_not_found', 'Provider driver not found.' );
 		}
 
@@ -149,10 +185,14 @@ class Puck_Push_Manager {
 		// the CLI and REST surfaces call this method directly, and a renamed or
 		// removed theme/plugin folder is an ordinary accident.
 		if ( ! is_dir( $dir ) ) {
-			return new WP_Error(
+			$error = new WP_Error(
 				'puck_dir_not_found',
 				'Target directory does not exist, so a push would delete every tracked file. Aborted.'
 			);
+
+			$this->record_push_failure( $repo, $repo_id, 'Push failed: ' . $error->get_error_message() );
+
+			return $error;
 		}
 
 		// 1. Check for remote divergence unless force is specified.
@@ -165,11 +205,15 @@ class Puck_Push_Manager {
 			if ( ! is_wp_error( $remote_commit ) && ! empty( $remote_commit['sha'] ) ) {
 				$last_known = ! empty( $repo['last_pushed_sha'] ) ? $repo['last_pushed_sha'] : '';
 				if ( ! empty( $last_known ) && $remote_commit['sha'] !== $last_known ) {
-					return new WP_Error(
+					$error = new WP_Error(
 						'puck_divergence_conflict',
 						'Remote branch has newer commits not present locally. Pull/deploy remote changes first or select Force Push.',
 						array( 'remote_sha' => $remote_commit['sha'] )
 					);
+
+					$this->record_push_failure( $repo, $repo_id, 'Push failed: ' . $error->get_error_message() );
+
+					return $error;
 				}
 			}
 		}
@@ -184,10 +228,14 @@ class Puck_Push_Manager {
 		// repository, which no automated path can undo. $force covers divergence,
 		// not data loss, so it deliberately does not bypass this.
 		if ( empty( $current_tree ) && ! empty( $baseline_tree ) ) {
-			return new WP_Error(
+			$error = new WP_Error(
 				'puck_push_would_empty_repository',
 				'Refusing to push: the entity directory contains no files, so the commit would delete every tracked file. Restore the files, or empty the repository at the provider.'
 			);
+
+			$this->record_push_failure( $repo, $repo_id, 'Push failed: ' . $error->get_error_message() );
+
+			return $error;
 		}
 
 		if ( 0 === $delta['total_changes'] ) {
@@ -204,7 +252,7 @@ class Puck_Push_Manager {
 				implode( ', ', $oversized )
 			);
 
-			Puck_Audit_Logger::log( $repo_id, Puck_Audit_Logger::ACTION_PUSH, Puck_Audit_Logger::STATUS_FAILED, $error_message );
+			$this->record_push_failure( $repo, $repo_id, 'Push failed: ' . $error_message );
 
 			return new WP_Error( 'puck_file_too_large', $error_message, array( 'files' => $oversized ) );
 		}
@@ -241,12 +289,8 @@ class Puck_Push_Manager {
 		// 5. Dispatch commit to provider.
 		$push_result = $provider->push_commit( $repo, $files_payload, $message, $branch );
 		if ( is_wp_error( $push_result ) ) {
-			Puck_Audit_Logger::log(
-				$repo_id,
-				Puck_Audit_Logger::ACTION_PUSH,
-				Puck_Audit_Logger::STATUS_FAILED,
-				'Push failed: ' . $push_result->get_error_message()
-			);
+			$this->record_push_failure( $repo, $repo_id, 'Push failed: ' . $push_result->get_error_message() );
+
 			return $push_result;
 		}
 

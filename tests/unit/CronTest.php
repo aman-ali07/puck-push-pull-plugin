@@ -348,13 +348,16 @@ final class CronTest extends TestCase {
 	}
 
 	/**
-	 * A scheduled push that cannot make progress must be visible.
+	 * A scheduled push that cannot make progress must be visible — but the push
+	 * manager is the one that records it.
 	 *
-	 * Divergence, a missing directory and an empty tree return WP_Error without
-	 * writing an audit row, so without a status write an install that has never
-	 * been able to auto-push is indistinguishable from one with nothing to push.
+	 * Divergence, a missing directory and an empty tree used to return WP_Error
+	 * with no audit row, and `handle_auto_push()` patched over that by writing a
+	 * status the log never saw (ISSUE-34). The record now happens where the
+	 * failure happens, once per distinct reason, so the scheduler must not write a
+	 * second, differently-worded status that the dedupe would read as a new one.
 	 */
-	public function test_auto_push_records_a_failed_push_on_the_status(): void {
+	public function test_auto_push_leaves_failure_recording_to_the_push_manager(): void {
 		Functions\when( 'get_option' )->justReturn( array() );
 
 		list( $cron, , $pusher, $registry ) = $this->scheduler( array( array( 'id' => 'theme-one', 'auto_push' => true ) ) );
@@ -363,11 +366,8 @@ final class CronTest extends TestCase {
 
 		$cron->handle_auto_push();
 
-		$this->assertCount( 1, $registry->statuses );
-		$this->assertSame( 'theme-one', $registry->statuses[0][0] );
-		$this->assertSame( 'error', $registry->statuses[0][1] );
-		$this->assertStringContainsString( 'Auto-push failed:', $registry->statuses[0][2] );
-		$this->assertStringContainsString( 'newer commits', $registry->statuses[0][2] );
+		$this->assertCount( 1, $pusher->pushed, 'The push must still be attempted.' );
+		$this->assertSame( array(), $registry->statuses, 'The push manager owns the recorded state.' );
 	}
 
 	/**
