@@ -37,10 +37,22 @@ fix below was reproduced with a failing test first.
 - **A deploy from a record with no revision still re-baselines the manifest**,
   and a coalesced queued job re-asserts its cron event instead of waiting
   forever (TASK-84).
+- **Downloaded packages are validated before extraction.** Core applies
+  `upgrader_pre_download` only before its own fetch, so Puck upgrades now fetch
+  the archive themselves, run the sanitizer over it, and hand back only a
+  validated path; local-path packages are checked too. A rejected archive is
+  deleted (TASK-85).
+- **Snapshots fail closed.** A failed `addFile`/`addEmptyDir`/`close` now aborts
+  the deploy instead of leaving an incomplete archive that fails only during a
+  rollback (TASK-85).
+- **Release selection and SHA confirmation corrected.** Azure picks the highest
+  version tag rather than the last name-sorted one; providers without releases
+  (CodeCommit) fall back to branch comparison; Bitbucket waits for a stable
+  branch head instead of trusting one read-back (TASK-85).
 
 ### Verification
 
-241 tests / 705 assertions; lint (82 files), PHPCS, PHPStan and the 18-check
+250 tests / 733 assertions; lint (82 files), PHPCS, PHPStan and the 18-check
 release gate all green. The real-WordPress E2E and the self-hosted Gitea live
 lane were re-run against the changed tree.
 

@@ -95,6 +95,16 @@ final class UpdateManagerTest extends TestCase {
 			public function get_archive_package( array $config, string $ref = 'main' ) {
 				return $this->archive;
 			}
+
+			/**
+			 * Providers without release objects (CodeCommit) return a commit here.
+			 *
+			 * @param array $config Repository config (unused).
+			 * @return array|object|\WP_Error
+			 */
+			public function get_latest_release( array $config ) {
+				return $this->commit;
+			}
 		};
 
 		// The manager resolves drivers through the global container. Patchwork
@@ -174,6 +184,22 @@ final class UpdateManagerTest extends TestCase {
 
 		$this->assertFalse( $update['has_update'], 'An undeliverable update must not be offered to WordPress.' );
 		$this->assertSame( '', $update['package'] );
+	}
+
+	/**
+	 * A provider with no release objects (CodeCommit) returns a commit from
+	 * get_latest_release(). Without a tag_name the release channel must still
+	 * compare the branch head rather than silently reporting "in sync".
+	 *
+	 * @return void
+	 */
+	public function test_a_release_channel_without_tags_falls_back_to_the_branch_commit(): void {
+		$this->repo['channel'] = 'release';
+
+		$update = $this->manager->check_entity_update( $this->repo );
+
+		$this->assertTrue( $update['has_update'], 'A newer commit must be detected even when the provider has no release tags.' );
+		$this->assertSame( 'abc123def456', $update['remote_sha'] );
 	}
 
 	/**

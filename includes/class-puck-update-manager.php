@@ -330,22 +330,27 @@ class Puck_Update_Manager {
 			'package'     => '',
 		);
 
+		$release = null;
 		if ( 'release' === $repo['channel'] ) {
-			// Tagged release channel.
 			$release = $provider->get_latest_release( $repo );
-			if ( ! is_wp_error( $release ) && ! empty( $release['tag_name'] ) ) {
-				$remote_ver = ltrim( $release['tag_name'], 'v' );
-				if ( version_compare( $current_version, $remote_ver, '<' ) ) {
-					$archive = $provider->get_archive_package( $repo, $release['tag_name'] );
-					$package = ! is_wp_error( $archive ) && ! empty( $archive['url'] ) ? $archive['url'] : '';
+		}
 
-					// WordPress renders "Update now" from this flag. Without a
-					// package it would offer an update that cannot be installed.
-					if ( '' !== $package ) {
-						$update_data['has_update']  = true;
-						$update_data['new_version'] = $remote_ver;
-						$update_data['package']     = $package;
-					}
+		// Some providers (CodeCommit) have no release objects and return a
+		// commit-shaped array without a tag name. Compare the branch head in
+		// that case rather than silently reporting "in sync" forever.
+		if ( 'release' === $repo['channel'] && ! is_wp_error( $release ) && ! empty( $release['tag_name'] ) ) {
+			// Tagged release channel.
+			$remote_ver = ltrim( $release['tag_name'], 'v' );
+			if ( version_compare( $current_version, $remote_ver, '<' ) ) {
+				$archive = $provider->get_archive_package( $repo, $release['tag_name'] );
+				$package = ! is_wp_error( $archive ) && ! empty( $archive['url'] ) ? $archive['url'] : '';
+
+				// WordPress renders "Update now" from this flag. Without a
+				// package it would offer an update that cannot be installed.
+				if ( '' !== $package ) {
+					$update_data['has_update']  = true;
+					$update_data['new_version'] = $remote_ver;
+					$update_data['package']     = $package;
 				}
 			}
 		} else {

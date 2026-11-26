@@ -123,7 +123,7 @@ class Puck_Silent_Upgrader {
 		$this->staged_type        = $type;
 		$this->staged_error       = null;
 		$this->staged_tree        = array();
-		add_filter( 'upgrader_pre_download', array( $this, 'validate_downloaded_package' ), 10, 1 );
+		add_filter( 'upgrader_pre_download', array( $this, 'validate_downloaded_package' ), 10, 4 );
 		add_filter( 'upgrader_source_selection', array( $this, 'validate_staged_source' ), 10, 4 );
 
 		try {
@@ -144,27 +144,79 @@ class Puck_Silent_Upgrader {
 	}
 
 	/**
-	 * Validates the package returned by the upgrader before extraction.
+	 * Validates the package before WordPress extracts it.
 	 *
-	 * WordPress applies `upgrader_pre_download` once before the download
-	 * (`false`) and again with the local file path afterwards. Only the
-	 * second call carries a path to inspect; returning a WP_Error aborts
-	 * the upgrade before `unzip_file()` runs.
+	 * Core applies `upgrader_pre_download` once with `false` and then downloads
+	 * the URL itself; there is no second call with the path. For a Puck upgrade
+	 * we therefore do the fetch here, validate the file, and hand the path back
+	 * so core skips its own download and installs the archive we inspected.
+	 * Returning a WP_Error aborts before `unzip_file()` runs.
 	 *
-	 * @param string|false|WP_Error $reply Downloaded package path or pre-download reply.
+	 * @param string|false|WP_Error $reply      Pre-download reply from an earlier filter.
+	 * @param string                $package    Package URL or local path.
+	 * @param object|null           $upgrader   Upgrader instance (unused).
+	 * @param array                 $hook_extra Hook context (unused).
 	 * @return string|false|WP_Error
 	 */
-	public function validate_downloaded_package( $reply ) {
-		if ( ! $this->validate_downloads || ! is_string( $reply ) || '' === $reply ) {
+	public function validate_downloaded_package( $reply, $package = '', $upgrader = null, $hook_extra = array() ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter -- signature mandated by upgrader_pre_download.
+		if ( ! $this->validate_downloads ) {
 			return $reply;
 		}
 
-		$validation = Puck_Archive_Sanitizer::validate( $reply );
+		// A provider such as AWS can supply a local package through an earlier
+		// filter. Validate that path too, without downloading anything.
+		if ( is_string( $reply ) && '' !== $reply ) {
+			return $this->validate_package_file( $reply );
+		}
+
+		if ( false !== $reply || ! is_string( $package ) || '' === $package ) {
+			return $reply;
+		}
+
+		// A local archive (an uploaded package, or the fixture path used by the
+		// deploy harness) is installable too, so validate it before extraction.
+		if ( ! preg_match( '#^https?://#i', $package ) ) {
+			return is_file( $package ) ? $this->validate_package_file( $package ) : $reply;
+		}
+
+		if ( ! function_exists( 'download_url' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/file.php';
+		}
+
+		$downloaded = download_url( $package );
+		if ( is_wp_error( $downloaded ) ) {
+			return $downloaded;
+		}
+
+		$validated = $this->validate_package_file( $downloaded );
+		if ( is_wp_error( $validated ) ) {
+			return $validated;
+		}
+
+		return $validated;
+	}
+
+	/**
+	 * Validates one local archive, deleting it when it is unsafe.
+	 *
+	 * @param string $path Absolute path to a downloaded archive.
+	 * @return string|WP_Error Validated path, or the validation error.
+	 */
+	private function validate_package_file( $path ) {
+		if ( ! is_string( $path ) || '' === $path ) {
+			return new WP_Error( 'puck_download_failed', 'The package download did not produce a file.' );
+		}
+
+		$validation = Puck_Archive_Sanitizer::validate( $path );
 		if ( is_wp_error( $validation ) ) {
+			// Do not leave a rejected archive where core could still extract it.
+			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink -- deletes a temporary download this method created on failure.
+			@unlink( $path );
+
 			return $validation;
 		}
 
-		return $reply;
+		return $path;
 	}
 
 	/**

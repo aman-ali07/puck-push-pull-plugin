@@ -166,8 +166,18 @@ class Puck_Provider_Azure extends Puck_Abstract_Provider {
 			return new WP_Error( 'puck_azure_no_tags', 'No release tags found.' );
 		}
 
-		$tag      = end( $response['value'] );
-		$tag_name = preg_replace( '#^refs/tags/#', '', $tag['name'] );
+		$names = array();
+		foreach ( $response['value'] as $ref ) {
+			if ( ! empty( $ref['name'] ) && is_string( $ref['name'] ) ) {
+				$names[] = preg_replace( '#^refs/tags/#', '', $ref['name'] );
+			}
+		}
+
+		if ( empty( $names ) ) {
+			return new WP_Error( 'puck_azure_no_tags', 'No release tags found.' );
+		}
+
+		$tag_name = $this->newest_tag( $names );
 
 		return array(
 			'tag_name'     => $tag_name,
@@ -176,6 +186,43 @@ class Puck_Provider_Azure extends Puck_Abstract_Provider {
 			'body'         => '',
 			'published_at' => time(),
 		);
+	}
+
+	/**
+	 * Picks the newest tag by version, not by the API's name ordering.
+	 *
+	 * Azure returns refs sorted by name, where v10.0.0 sorts before v2.0.0.
+	 * When none of the tags are versions there is no meaningful comparison, so
+	 * the previous deterministic choice is kept.
+	 *
+	 * @param array<int, string> $tags Tag names without the refs/tags/ prefix.
+	 * @return string
+	 */
+	private function newest_tag( array $tags ) {
+		$versions = array();
+
+		foreach ( $tags as $tag ) {
+			$candidate = ltrim( $tag, 'v' );
+			if ( preg_match( '/^\d+(?:\.\d+){0,3}(?:[-+][0-9A-Za-z.-]+)?$/', $candidate ) ) {
+				$versions[] = array(
+					'tag'     => $tag,
+					'version' => $candidate,
+				);
+			}
+		}
+
+		if ( empty( $versions ) ) {
+			return (string) end( $tags );
+		}
+
+		$newest = $versions[0];
+		foreach ( array_slice( $versions, 1 ) as $candidate ) {
+			if ( version_compare( $candidate['version'], $newest['version'], '>' ) ) {
+				$newest = $candidate;
+			}
+		}
+
+		return (string) $newest['tag'];
 	}
 
 	/**

@@ -48,6 +48,160 @@ final class ProviderRegressionTest extends TestCase {
 	}
 
 	/**
+	 * Builds a repository config for the driver under test.
+	 *
+	 * @param string $provider Provider ID.
+	 * @return array<string, mixed>
+	 */
+	private function config( string $provider ): array {
+		return array(
+			'id'              => 'plugin-demo',
+			'type'            => 'plugin',
+			'slug'            => 'demo',
+			'provider'        => $provider,
+			'owner'           => 'acme',
+			'repo_name'       => 'demo-repo',
+			'repo_url'        => 'https://example.test/acme/demo-repo.git',
+			'branch'          => 'main',
+			'token'           => 'test-token-value',
+			'encrypted_token' => '',
+			'project'         => 'demo-project',
+			'region'          => 'us-east-1',
+			'metadata'        => array( 'project' => 'demo-project', 'region' => 'us-east-1' ),
+		);
+	}
+
+	/**
+	 * Azure returns refs in name order, so taking the last one makes v2.0.0
+	 * look newer than v10.0.0 and silently hides real releases.
+	 */
+	public function test_azure_selects_the_newest_version_tag(): void {
+		$this->stub_transport_helpers();
+
+		Functions\when( 'wp_remote_get' )->justReturn(
+			array(
+				'response' => array( 'code' => 200 ),
+				'body'     => (string) json_encode(
+					array(
+						// Azure returns refs ordered by name, not by version.
+						'value' => array(
+							array( 'name' => 'refs/tags/v1.10.0' ),
+							array( 'name' => 'refs/tags/v1.9.0' ),
+							array( 'name' => 'refs/tags/v10.0.0' ),
+							array( 'name' => 'refs/tags/v2.0.0' ),
+						),
+					)
+				),
+				'headers'  => array(),
+			)
+		);
+
+		$release = ( new \Puck_Provider_Azure() )->get_latest_release( $this->config( 'azure' ) );
+
+		$this->assertSame( 'v10.0.0', $release['tag_name'] );
+	}
+
+	/**
+	 * Tags that are not versions have no meaningful ordering; keep the old
+	 * deterministic choice instead of inventing one.
+	 */
+	public function test_azure_falls_back_to_the_last_tag_when_none_are_versions(): void {
+		$this->stub_transport_helpers();
+
+		Functions\when( 'wp_remote_get' )->justReturn(
+			array(
+				'response' => array( 'code' => 200 ),
+				'body'     => (string) json_encode(
+					array(
+						'value' => array(
+							array( 'name' => 'refs/tags/nightly' ),
+							array( 'name' => 'refs/tags/stable' ),
+						),
+					)
+				),
+				'headers'  => array(),
+			)
+		);
+
+		$release = ( new \Puck_Provider_Azure() )->get_latest_release( $this->config( 'azure' ) );
+
+		$this->assertSame( 'stable', $release['tag_name'] );
+	}
+
+	/**
+	 * Bitbucket's /src response carries no commit SHA, so the driver re-reads
+	 * the branch. That read can briefly serve the previous tree; a single
+	 * read-back writes a stale SHA that breaks the next push with a divergence
+	 * conflict. The driver must wait for a stable answer.
+	 */
+	public function test_bitbucket_waits_for_a_stable_branch_head_after_push(): void {
+		$this->stub_transport_helpers();
+		Functions\when( 'wp_generate_password' )->justReturn( 'boundary' );
+		Functions\when( 'wp_remote_request' )->justReturn(
+			array(
+				'response' => array( 'code' => 201 ),
+				'body'     => '{}',
+				'headers'  => array(),
+			)
+		);
+
+		$driver = new class() extends \Puck_Provider_Bitbucket {
+			/**
+			 * Number of branch reads performed.
+			 *
+			 * @var int
+			 */
+			public $reads = 0;
+
+			/**
+			 * Scripted heads: stale, then two identical fresh reads.
+			 *
+			 * @var array<int, string>
+			 */
+			private $shas = array( 'stale-sha', 'fresh-sha', 'fresh-sha' );
+
+			/**
+			 * @param array  $config Repository config (unused).
+			 * @param string $branch Branch name (unused).
+			 * @return array
+			 */
+			public function get_branch_commit( array $config, string $branch = 'main' ) {
+				$index = min( $this->reads++, count( $this->shas ) - 1 );
+
+				return array(
+					'sha'       => $this->shas[ $index ],
+					'message'   => '',
+					'author'    => '',
+					'timestamp' => 0,
+				);
+			}
+
+			/**
+			 * No real waiting inside a unit test.
+			 *
+			 * @return void
+			 */
+			protected function pause_before_retry() {}
+		};
+
+		$result = $driver->push_commit(
+			$this->config( 'bitbucket' ),
+			array(
+				array(
+					'path'   => 'style.css',
+					'content' => 'body {}',
+					'action' => 'update',
+				),
+			),
+			'commit',
+			'main'
+		);
+
+		$this->assertSame( 'fresh-sha', $result['new_commit_sha'] );
+		$this->assertSame( 3, $driver->reads, 'Two identical reads are needed before the head can be trusted.' );
+	}
+
+	/**
 	 * A CodeCommit folder tree must be walked and packaged by fully-qualified
 	 * repository path. CodeCommit returns both a folder-relative path and an
 	 * absolute path; GetFolder/GetFile and ZIP entry names need the latter.

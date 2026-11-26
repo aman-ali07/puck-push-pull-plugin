@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace Puck\Tests\Unit;
 
+use Brain\Monkey\Functions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Puck\Tests\TestCase;
 
@@ -108,6 +109,64 @@ final class ArchiveSanitizerTest extends TestCase {
 
 		$this->assertInstanceOf( \WP_Error::class, $result );
 		$this->assertSame( 'puck_zip_unsafe_entry', $result->get_error_code() );
+	}
+
+	/**
+	 * WordPress applies upgrader_pre_download only before the HTTP fetch. A
+	 * Puck upgrade must fetch and validate the archive itself, or an unsafe
+	 * package is extracted without ever reaching the sanitizer.
+	 */
+	public function test_upgrader_filter_validates_an_http_download_before_extraction(): void {
+		$upgrader = new \Puck_Silent_Upgrader( new \Puck_Repository_Registry(), new \Puck_Backup_Manager() );
+
+		$flag = new \ReflectionProperty( \Puck_Silent_Upgrader::class, 'validate_downloads' );
+		$flag->setAccessible( true );
+		$flag->setValue( $upgrader, true );
+
+		$path = $this->create_zip( 'downloaded.zip', array( '../../evil.php' => '<?php' ) );
+		Functions\when( 'download_url' )->justReturn( $path );
+
+		$result = $upgrader->validate_downloaded_package( false, 'https://example.test/package.zip' );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'puck_zip_unsafe_entry', $result->get_error_code() );
+		$this->assertFileDoesNotExist( $path, 'A rejected package must not stay on disk for core to extract.' );
+	}
+
+	/**
+	 * A local package path is also an installable archive; it must go through
+	 * the same checks as a downloaded one.
+	 */
+	public function test_upgrader_filter_validates_a_local_package_path(): void {
+		$upgrader = new \Puck_Silent_Upgrader( new \Puck_Repository_Registry(), new \Puck_Backup_Manager() );
+
+		$flag = new \ReflectionProperty( \Puck_Silent_Upgrader::class, 'validate_downloads' );
+		$flag->setAccessible( true );
+		$flag->setValue( $upgrader, true );
+
+		$path = $this->create_zip( 'local-package.zip', array( '../../evil.php' => '<?php' ) );
+
+		$result = $upgrader->validate_downloaded_package( false, $path );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'puck_zip_unsafe_entry', $result->get_error_code() );
+	}
+
+	/**
+	 * A clean HTTP download is handed back as a local path so WordPress skips
+	 * its own fetch and installs the archive that was actually validated.
+	 */
+	public function test_upgrader_filter_returns_a_validated_http_download(): void {
+		$upgrader = new \Puck_Silent_Upgrader( new \Puck_Repository_Registry(), new \Puck_Backup_Manager() );
+
+		$flag = new \ReflectionProperty( \Puck_Silent_Upgrader::class, 'validate_downloads' );
+		$flag->setAccessible( true );
+		$flag->setValue( $upgrader, true );
+
+		$path = $this->create_zip( 'good-download.zip', array( 'demo-theme/style.css' => 'body {}' ) );
+		Functions\when( 'download_url' )->justReturn( $path );
+
+		$this->assertSame( $path, $upgrader->validate_downloaded_package( false, 'https://example.test/package.zip' ) );
 	}
 
 	/**

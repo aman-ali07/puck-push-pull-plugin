@@ -162,13 +162,35 @@ class Puck_Backup_Manager {
 			$relative_path = substr( $file_path, strlen( $source_dir ) + 1 );
 
 			if ( $file->isDir() ) {
-				$zip->addEmptyDir( $relative_path );
+				$added = $this->add_snapshot_entry( $zip, $file_path, $relative_path, true );
 			} elseif ( $file->isFile() ) {
-				$zip->addFile( $file_path, $relative_path );
+				$added = $this->add_snapshot_entry( $zip, $file_path, $relative_path, false );
+			} else {
+				continue;
+			}
+
+			// ZipArchive reports a failed entry as false. Ignoring it produces a
+			// "successful" snapshot that cannot restore the tree it was meant
+			// to protect — the deploy then overwrites production without a
+			// usable recovery point.
+			if ( true !== $added ) {
+				$zip->close();
+				// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink -- deletes the incomplete archive this method just created.
+				@unlink( $zip_path );
+
+				return new WP_Error(
+					'puck_snapshot_write_failed',
+					sprintf( 'Could not add "%s" to the pre-deployment snapshot; deployment aborted.', $relative_path )
+				);
 			}
 		}
 
-		$zip->close();
+		if ( true !== $zip->close() ) {
+			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.unlink_unlink -- deletes the incomplete archive this method just created.
+			@unlink( $zip_path );
+
+			return new WP_Error( 'puck_snapshot_close_failed', 'Could not finalise the pre-deployment snapshot; deployment aborted.' );
+		}
 
 		// Record active upgrade for rollback guard.
 		self::$active_upgrade = array(
@@ -182,6 +204,23 @@ class Puck_Backup_Manager {
 		$this->prune_backups( $slug );
 
 		return $zip_path;
+	}
+
+	/**
+	 * Adds one file or directory to a snapshot archive.
+	 *
+	 * Kept separate so the failure of a single entry can be handled by the
+	 * caller, which is the difference between a verified recovery point and a
+	 * truncated archive discovered only during a rollback.
+	 *
+	 * @param ZipArchive $zip           Archive being built.
+	 * @param string     $path          Source path on disk.
+	 * @param string     $relative_path Entry name inside the archive.
+	 * @param bool       $is_dir        Whether this is a directory entry.
+	 * @return bool True when the entry was accepted.
+	 */
+	protected function add_snapshot_entry( ZipArchive $zip, $path, $relative_path, $is_dir ) {
+		return $is_dir ? $zip->addEmptyDir( $relative_path ) : $zip->addFile( $path, $relative_path );
 	}
 
 	/**

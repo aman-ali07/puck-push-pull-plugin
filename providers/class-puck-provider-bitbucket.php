@@ -36,6 +36,11 @@ defined( 'ABSPATH' ) || exit;
 class Puck_Provider_Bitbucket extends Puck_Abstract_Provider {
 
 	/**
+	 * Maximum branch reads when confirming a just-pushed commit.
+	 */
+	const READ_BACK_ATTEMPTS = 6;
+
+	/**
 	 * Unique provider identifier.
 	 *
 	 * @return string
@@ -365,9 +370,33 @@ class Puck_Provider_Bitbucket extends Puck_Abstract_Provider {
 		// Re-fetch the branch to obtain the commit the API just created. A
 		// synthetic success string here used to be written to `.gitcommit` and
 		// the manifest, which made the next diff believe the remote matched a
-		// revision that never existed.
-		$latest_commit = $this->get_branch_commit( $config, $branch );
-		if ( is_wp_error( $latest_commit ) || empty( $latest_commit['sha'] ) ) {
+		// revision that never existed. Bitbucket's contents API can briefly
+		// serve the previous tree, so require two identical reads before
+		// trusting the head; a single stale read breaks the next push with a
+		// divergence conflict and can reinstall a file meant to be deleted.
+		$latest_commit = null;
+		$prior_sha     = null;
+
+		for ( $attempt = 1; $attempt <= self::READ_BACK_ATTEMPTS; $attempt++ ) {
+			if ( $attempt > 1 ) {
+				$this->pause_before_retry();
+			}
+
+			$candidate = $this->get_branch_commit( $config, $branch );
+			if ( is_wp_error( $candidate ) || empty( $candidate['sha'] ) ) {
+				continue;
+			}
+
+			$stable        = null !== $prior_sha && $candidate['sha'] === $prior_sha;
+			$prior_sha     = $candidate['sha'];
+			$latest_commit = $candidate;
+
+			if ( $stable ) {
+				break;
+			}
+		}
+
+		if ( null === $latest_commit ) {
 			return new WP_Error(
 				'puck_bitbucket_push_unverified',
 				'The push was accepted but the new branch head could not be read back, so it could not be verified.'
@@ -378,5 +407,16 @@ class Puck_Provider_Bitbucket extends Puck_Abstract_Provider {
 			'success'        => true,
 			'new_commit_sha' => $latest_commit['sha'],
 		);
+	}
+
+	/**
+	 * Pauses before another branch read-back.
+	 *
+	 * Isolated so tests can exercise the retry decision without a real delay.
+	 *
+	 * @return void
+	 */
+	protected function pause_before_retry() {
+		sleep( 1 ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.sleep -- bounded retry for a provider read-back; no async scheduler is available in a synchronous push.
 	}
 }
