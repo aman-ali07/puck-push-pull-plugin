@@ -52,9 +52,10 @@ fix below was reproduced with a failing test first.
 
 ### Verification
 
-250 tests / 733 assertions; lint (82 files), PHPCS, PHPStan and the 18-check
+250 tests / 733 assertions; lint (83 files), PHPCS, PHPStan and the 18-check
 release gate all green. The real-WordPress E2E and the self-hosted Gitea live
-lane were re-run against the changed tree.
+lane were re-run against the changed tree; the GitLab CE live lane was also
+re-run with 20/0 after the owner freed host memory.
 
 ---
 
