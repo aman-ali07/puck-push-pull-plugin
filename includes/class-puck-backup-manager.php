@@ -332,6 +332,19 @@ class Puck_Backup_Manager {
 	}
 
 	/**
+	 * Disarms the fatal-error rollback guard.
+	 *
+	 * The guard is armed when a snapshot is taken. Once the deploy has finished
+	 * — successfully or with a handled failure — a later fatal in the same
+	 * request must not restore the snapshot over the new version.
+	 *
+	 * @return void
+	 */
+	public static function clear_active_upgrade() {
+		self::$active_upgrade = array();
+	}
+
+	/**
 	 * Rolls back an armed upgrade when a fatal error came from its directory.
 	 *
 	 * Split from the shutdown hook so the decision can be exercised directly: a
@@ -382,6 +395,18 @@ class Puck_Backup_Manager {
 		$restored = $manager->restore_snapshot( $upgrade['backup_path'], $upgrade['source_dir'] );
 
 		if ( true === $restored ) {
+			// The restored snapshot is what is on disk now. Re-baseline it, or
+			// the next scheduled push will commit the revert of a deploy that
+			// just crashed. The registry is resolved by slug because the fatal
+			// guard has no repository ID to work from.
+			if ( function_exists( 'puck_push_pull' ) ) {
+				$plugin = puck_push_pull();
+				$repo   = $plugin->registry->get_by_slug( $upgrade['slug'], $upgrade['type'] );
+				if ( is_array( $repo ) && isset( $repo['id'] ) ) {
+					$plugin->registry->rebaseline_after_rollback( $repo['id'] );
+				}
+			}
+
 			Puck_Audit_Logger::log(
 				$upgrade['slug'],
 				Puck_Audit_Logger::ACTION_ROLLBACK,

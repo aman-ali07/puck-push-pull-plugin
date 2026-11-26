@@ -173,7 +173,28 @@ class Puck_Webhook_Controller {
 		// hash is the replay key because a retry resends a byte-identical payload.
 		$payload_hash = hash( 'sha256', (string) $request->get_body() );
 
-		if ( ! Puck_Webhook_Event_Store::record( $repo_id, $payload_hash, $this->extract_event_id( $request ) ) ) {
+		$recorded = Puck_Webhook_Event_Store::record( $repo_id, $payload_hash, $this->extract_event_id( $request ) );
+
+		if ( is_wp_error( $recorded ) ) {
+			// A failed idempotency write must not look like a replay: 200 tells
+			// the provider the delivery is handled and stops all retries.
+			Puck_Audit_Logger::log(
+				$repo_id,
+				Puck_Audit_Logger::ACTION_WEBHOOK,
+				Puck_Audit_Logger::STATUS_FAILED,
+				'Webhook could not be recorded: ' . $recorded->get_error_message()
+			);
+
+			return new WP_REST_Response(
+				array(
+					'error' => 'The webhook delivery could not be recorded.',
+					'code'  => $recorded->get_error_code(),
+				),
+				500
+			);
+		}
+
+		if ( ! $recorded ) {
 			Puck_Audit_Logger::log(
 				$repo_id,
 				Puck_Audit_Logger::ACTION_WEBHOOK,
@@ -267,11 +288,15 @@ class Puck_Webhook_Controller {
 					$parsed['after_sha']
 				);
 			} else {
+				// During a running deploy the job keeps its in-flight target and
+				// records the newer head in next_sha; report the head the queue
+				// will deploy next, not the revision already being installed.
+				$queued_sha = ! empty( $queued['next_sha'] ) ? $queued['next_sha'] : $queued['target_sha'];
 				Puck_Audit_Logger::log(
 					$repo_id,
 					Puck_Audit_Logger::ACTION_WEBHOOK,
 					Puck_Audit_Logger::STATUS_SUCCESS,
-					sprintf( 'Webhook queued auto-deployment of %s to %s.', $repo['slug'], $queued['target_sha'] ),
+					sprintf( 'Webhook queued auto-deployment of %s to %s.', $repo['slug'], $queued_sha ),
 					$parsed['after_sha']
 				);
 			}

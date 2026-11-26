@@ -67,6 +67,13 @@ final class DeployQueueTest extends TestCase {
 	 */
 	public $now_ts = 0;
 
+	/**
+	 * Hook fired inside the upgrader, to simulate a delivery during a deploy.
+	 *
+	 * @var callable|null
+	 */
+	public $on_upgrade;
+
 	protected function setUp(): void {
 		parent::setUp();
 
@@ -81,6 +88,7 @@ final class DeployQueueTest extends TestCase {
 		$this->upgrade_calls  = 0;
 		$this->target_shas    = array();
 		$this->now_ts         = (int) strtotime( '2026-11-09 12:00:00 UTC' );
+		$this->on_upgrade     = null;
 
 		Functions\when( 'get_option' )->alias(
 			function ( $name, $default = false ) {
@@ -179,6 +187,10 @@ final class DeployQueueTest extends TestCase {
 		++$this->upgrade_calls;
 		$this->target_shas[] = (string) $target_sha;
 
+		if ( is_callable( $this->on_upgrade ) ) {
+			call_user_func( $this->on_upgrade );
+		}
+
 		return $this->upgrade_result;
 	}
 
@@ -200,6 +212,20 @@ final class DeployQueueTest extends TestCase {
 		$this->assertCount( 1, $this->scheduled, 'A burst of pushes must not queue a run per push.' );
 	}
 
+	/**
+	 * A pending job whose one-off event was consumed must get a fresh event when
+	 * another delivery coalesces onto it, or it stays pending forever.
+	 */
+	public function test_coalescing_reasserts_the_scheduled_event(): void {
+		$queue = $this->queue();
+		$queue->enqueue( 'theme-demo-theme', 'sha111', 'webhook' );
+		$this->scheduled = array();
+
+		$queue->enqueue( 'theme-demo-theme', 'sha222', 'webhook' );
+
+		$this->assertCount( 1, $this->scheduled, 'The coalesced job must still have a run scheduled.' );
+	}
+
 	public function test_the_worker_deploys_and_records_completion(): void {
 		$queue = $this->queue();
 		$queue->enqueue( 'theme-demo-theme', 'sha111', 'webhook' );
@@ -210,6 +236,36 @@ final class DeployQueueTest extends TestCase {
 		$this->assertSame( 1, $this->upgrade_calls );
 		$this->assertSame( \Puck_Deploy_Queue::STATUS_COMPLETED, $job['status'] );
 		$this->assertSame( '', $job['error'] );
+	}
+
+	/**
+	 * A newer head arriving while a deploy is running must not be swallowed by
+	 * the in-flight worker's result: that would mark the old SHA as completed
+	 * and leave the newer revision outstanding with no event to run it.
+	 */
+	public function test_a_delivery_during_a_running_deploy_is_deployed_next(): void {
+		$queue = null;
+		$test  = $this;
+		$this->on_upgrade = static function () use ( &$queue, $test ): void {
+			// WordPress removes a one-off event before running its callback;
+			// mirror that so the follow-up has to schedule a fresh event.
+			$test->scheduled = array();
+			$queue->enqueue( 'theme-demo-theme', 'sha222', 'webhook' );
+		};
+
+		$queue = $this->queue();
+		$queue->enqueue( 'theme-demo-theme', 'sha111', 'webhook' );
+		$queue->handle_run( 'theme-demo-theme' );
+
+		$job = $queue->get( 'theme-demo-theme' );
+		$this->assertSame( \Puck_Deploy_Queue::STATUS_PENDING, $job['status'], 'The newer delivery still needs a run.' );
+		$this->assertSame( 'sha222', $job['target_sha'], 'The in-flight deploy must not overwrite the newer target.' );
+		$this->assertCount( 1, $this->scheduled, 'A follow-up run must be scheduled.' );
+
+		$queue->handle_run( 'theme-demo-theme' );
+
+		$this->assertSame( array( 'sha111', 'sha222' ), $this->target_shas, 'Both revisions must be deployed, in order.' );
+		$this->assertSame( \Puck_Deploy_Queue::STATUS_COMPLETED, $queue->get( 'theme-demo-theme' )['status'] );
 	}
 
 	public function test_a_failed_upgrade_records_the_reason(): void {

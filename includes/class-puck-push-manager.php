@@ -460,7 +460,24 @@ class Puck_Push_Manager {
 				'Push succeeded but the local .gitcommit stamp could not be written; next scan may re-detect the same delta.'
 			);
 		}
-		$this->scanner->save_manifest( $repo_id, $new_sha, $current_tree );
+		// The manifest is the baseline every later diff is measured against.
+		// Advancing revisions without it would make the next push see the same
+		// changes again and re-commit them, so fail loudly instead.
+		$manifest_saved = $this->scanner->save_manifest( $repo_id, $new_sha, $current_tree );
+		if ( false === $manifest_saved ) {
+			Puck_Audit_Logger::log(
+				$repo_id,
+				Puck_Audit_Logger::ACTION_PUSH,
+				Puck_Audit_Logger::STATUS_FAILED,
+				'The changes reached the remote but the manifest baseline could not be saved; revision state was left unchanged to prevent a duplicate commit.'
+			);
+
+			return new WP_Error(
+				'puck_manifest_write_failed',
+				'The changes were pushed, but the local manifest could not be saved. No revision state was advanced; resolve the database error before pushing again.'
+			);
+		}
+
 		$this->registry->record_revisions(
 			$repo_id,
 			array(

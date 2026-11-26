@@ -131,6 +131,11 @@ class Puck_Silent_Upgrader {
 		} finally {
 			remove_filter( 'upgrader_pre_download', array( $this, 'validate_downloaded_package' ), 10 );
 			remove_filter( 'upgrader_source_selection', array( $this, 'validate_staged_source' ), 10 );
+			// A fatal error stops execution before this point, so the shutdown
+			// guard stays armed exactly when it is needed. Every other outcome
+			// must disarm it, or a later crash in the same request rolls back a
+			// deploy that already succeeded.
+			$this->backup_manager->clear_active_upgrade();
 			$this->validate_downloads = false;
 			$this->staged_type        = '';
 			$this->staged_error       = null;
@@ -412,23 +417,26 @@ class Puck_Silent_Upgrader {
 		$deployed_sha = '' !== $target_sha ? $target_sha : ( ! empty( $repo['remote_head_sha'] ) ? $repo['remote_head_sha'] : ( ! empty( $repo['last_commit_sha'] ) ? $repo['last_commit_sha'] : '' ) );
 
 		$dir = $this->registry->get_entity_path( $repo );
-		if ( '' !== $deployed_sha && is_dir( $dir ) ) {
-			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- writes a plain stamp file next to the deployed entity; WP_Filesystem adds no capability handling for plugin-owned paths.
-			$stamp_written = file_put_contents( trailingslashit( $dir ) . '.gitcommit', $deployed_sha );
-			if ( false === $stamp_written ) {
-				Puck_Audit_Logger::log(
-					$repo['id'],
-					Puck_Audit_Logger::ACTION_PULL,
-					Puck_Audit_Logger::STATUS_SKIPPED,
-					'Deploy succeeded but the local .gitcommit stamp could not be written; next remote check may re-offer the same version.'
-				);
+		if ( is_dir( $dir ) ) {
+			if ( '' !== $deployed_sha ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- writes a plain stamp file next to the deployed entity; WP_Filesystem adds no capability handling for plugin-owned paths.
+				$stamp_written = file_put_contents( trailingslashit( $dir ) . '.gitcommit', $deployed_sha );
+				if ( false === $stamp_written ) {
+					Puck_Audit_Logger::log(
+						$repo['id'],
+						Puck_Audit_Logger::ACTION_PULL,
+						Puck_Audit_Logger::STATUS_SKIPPED,
+						'Deploy succeeded but the local .gitcommit stamp could not be written; next remote check may re-offer the same version.'
+					);
+				}
+
+				$this->registry->record_revisions( $repo['id'], array( 'deployed' => $deployed_sha ) );
 			}
 
-			$this->registry->record_revisions( $repo['id'], array( 'deployed' => $deployed_sha ) );
-
 			// The tree on disk is now the deployed revision: make it the baseline so
-			// the next push does not commit the whole deployed tree back. The package
-			// file list narrows that baseline to what the archive actually installed.
+			// the next push does not commit the whole deployed tree back. This is
+			// needed even for a legacy record with no revision to stamp — the files
+			// were replaced regardless of what the record happens to know.
 			$this->registry->refresh_manifest( $repo['id'], $deployed_sha, $this->staged_tree );
 		}
 
@@ -566,6 +574,11 @@ class Puck_Silent_Upgrader {
 
 			return;
 		}
+
+		// Restoring files is not enough: the manifest still describes the failed
+		// revision. Without this, auto-push diffs the restored tree against that
+		// stale baseline and commits a revert of the shared branch.
+		$this->registry->rebaseline_after_rollback( $repo['id'] );
 
 		Puck_Audit_Logger::log(
 			$repo['id'],

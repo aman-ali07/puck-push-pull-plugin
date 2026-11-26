@@ -83,6 +83,58 @@ final class WebhookEventStoreTest extends TestCase {
 	}
 
 	/**
+	 * A missing table or a dropped connection is not a replay. Reporting it as
+	 * "duplicate" answers 200, so the provider stops retrying and the deploy is
+	 * lost forever.
+	 */
+	public function test_a_database_failure_is_not_reported_as_a_duplicate(): void {
+		$this->wpdb = new class() extends WpdbStub {
+			/**
+			 * @param string     $table  Table name (unused).
+			 * @param array      $data   Row (unused).
+			 * @param array|null $format Formats (unused).
+			 * @return false
+			 */
+			public function insert( $table, $data, $format = null ) {
+				$this->last_error = 'Table wp_puck_webhook_events does not exist';
+
+				return false;
+			}
+		};
+		$GLOBALS['wpdb'] = $this->wpdb;
+		$this->wpdb->get_var_result = null;
+
+		$result = \Puck_Webhook_Event_Store::record( 'plugin-demo', str_repeat( 'a', 64 ) );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'puck_webhook_event_store_failed', $result->get_error_code() );
+	}
+
+	/**
+	 * Two simultaneous identical deliveries can both miss the lookup. Losing the
+	 * unique-key race is a real duplicate and must stay a clean false.
+	 */
+	public function test_a_unique_key_race_is_still_reported_as_a_duplicate(): void {
+		$this->wpdb = new class() extends WpdbStub {
+			/**
+			 * @param string     $table  Table name (unused).
+			 * @param array      $data   Row (unused).
+			 * @param array|null $format Formats (unused).
+			 * @return false
+			 */
+			public function insert( $table, $data, $format = null ) {
+				$this->last_error = "Duplicate entry 'plugin-demo' for key 'repo_payload'";
+
+				return false;
+			}
+		};
+		$GLOBALS['wpdb'] = $this->wpdb;
+		$this->wpdb->get_var_result = null;
+
+		$this->assertFalse( \Puck_Webhook_Event_Store::record( 'plugin-demo', str_repeat( 'a', 64 ) ) );
+	}
+
+	/**
 	 * The provider delivery ID is optional metadata, so an absent one must still
 	 * produce a record — the hash is what enforces idempotency.
 	 */

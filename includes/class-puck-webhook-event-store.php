@@ -76,7 +76,7 @@ class Puck_Webhook_Event_Store {
 	 * @param string $repo_id          Repository ID.
 	 * @param string $payload_hash     SHA-256 of the raw request body.
 	 * @param string $provider_event_id Optional provider delivery ID.
-	 * @return bool True when this delivery is new, false when already seen.
+	 * @return bool|WP_Error True when new, false when already seen, WP_Error on a database failure.
 	 */
 	public static function record( $repo_id, $payload_hash, $provider_event_id = '' ) {
 		global $wpdb;
@@ -110,7 +110,22 @@ class Puck_Webhook_Event_Store {
 			array( '%s', '%s', '%s', '%s' )
 		);
 
-		return false !== $inserted;
+		if ( false !== $inserted ) {
+			return true;
+		}
+
+		// A lost unique-key race is a replay; any other insert error is a fault.
+		// Calling both "duplicate" makes the controller answer 200 and the
+		// provider stops retrying, so a real delivery is never deployed.
+		$db_error = strtolower( isset( $wpdb->last_error ) ? (string) $wpdb->last_error : '' );
+		if ( false !== strpos( $db_error, 'duplicate' ) || false !== strpos( $db_error, 'unique constraint' ) ) {
+			return false;
+		}
+
+		return new WP_Error(
+			'puck_webhook_event_store_failed',
+			'The webhook delivery could not be recorded: ' . ( '' !== $db_error ? $db_error : 'the database insert failed.' )
+		);
 	}
 
 	/**

@@ -337,10 +337,15 @@ class Puck_Update_Manager {
 				$remote_ver = ltrim( $release['tag_name'], 'v' );
 				if ( version_compare( $current_version, $remote_ver, '<' ) ) {
 					$archive = $provider->get_archive_package( $repo, $release['tag_name'] );
+					$package = ! is_wp_error( $archive ) && ! empty( $archive['url'] ) ? $archive['url'] : '';
 
-					$update_data['has_update']  = true;
-					$update_data['new_version'] = $remote_ver;
-					$update_data['package']     = ! is_wp_error( $archive ) ? $archive['url'] : '';
+					// WordPress renders "Update now" from this flag. Without a
+					// package it would offer an update that cannot be installed.
+					if ( '' !== $package ) {
+						$update_data['has_update']  = true;
+						$update_data['new_version'] = $remote_ver;
+						$update_data['package']     = $package;
+					}
 				}
 			}
 		} else {
@@ -355,11 +360,16 @@ class Puck_Update_Manager {
 					$synthetic_version = $current_version . '.git.' . gmdate( 'Ymd.Hi', $timestamp );
 
 					$archive = $provider->get_archive_package( $repo, $commit['sha'] );
+					$package = ! is_wp_error( $archive ) && ! empty( $archive['url'] ) ? $archive['url'] : '';
 
-					$update_data['has_update']  = true;
-					$update_data['new_version'] = $synthetic_version;
-					$update_data['package']     = ! is_wp_error( $archive ) ? $archive['url'] : '';
-					$update_data['remote_sha']  = $commit['sha'];
+					// WordPress renders "Update now" from this flag. Without a
+					// package it would offer an update that cannot be installed.
+					if ( '' !== $package ) {
+						$update_data['has_update']  = true;
+						$update_data['new_version'] = $synthetic_version;
+						$update_data['package']     = $package;
+						$update_data['remote_sha']  = $commit['sha'];
+					}
 				}
 			}
 		}

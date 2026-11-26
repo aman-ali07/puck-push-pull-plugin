@@ -194,6 +194,45 @@ final class PushManagerTest extends TestCase {
 	private $status_writes;
 
 	/**
+	 * A push whose manifest write fails leaves the baseline describing the old
+	 * tree. Reporting success and advancing the revisions would make the next
+	 * scheduled push commit the same files again, forever.
+	 */
+	public function test_a_failed_manifest_write_is_not_reported_as_a_successful_push(): void {
+		file_put_contents( $this->tmp_dir . '/style.css', "/* Theme Name: Demo */\n" );
+
+		$provider = new FakeProvider();
+		$this->use_provider( $provider );
+		$registry = new \ArrayObject();
+
+		\Puck_Plugin::instance();
+
+		$scanner = new class() extends \Puck_Manifest_Scanner {
+			/**
+			 * Simulates a database failure while saving the baseline.
+			 *
+			 * @param string $repo_id    Repository ID (unused).
+			 * @param string $commit_sha Commit SHA (unused).
+			 * @param array  $files_map  File tree (unused).
+			 * @return bool
+			 */
+			public function save_manifest( $repo_id, $commit_sha, array $files_map ) {
+				return false;
+			}
+		};
+
+		$push   = new \Puck_Push_Manager( $this->registry_for( $this->tmp_dir, '', '', $registry ), $scanner );
+		$result = $push->execute_push( 'theme-demo', 'Manifest write fails', 'main', true );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'puck_manifest_write_failed', $result->get_error_code() );
+		$this->assertCount( 0, $registry, 'No revision state may advance while the baseline is stale.' );
+
+		$audits = $this->wpdb->inserts;
+		$this->assertSame( 'failed', $audits[ count( $audits ) - 1 ]['data']['status'] );
+	}
+
+	/**
 	 * A first push of a large plugin used to put every file in one request.
 	 * Providers take the whole change set in a single call, so a tree with many
 	 * files could exceed the request body limit or the 35-second HTTP timeout

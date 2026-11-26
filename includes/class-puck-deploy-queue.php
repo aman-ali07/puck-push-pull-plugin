@@ -153,19 +153,40 @@ class Puck_Deploy_Queue {
 		$jobs = $this->all();
 		$now  = current_time( 'mysql', true );
 
-		if ( isset( $jobs[ $repo_id ] ) && self::STATUS_PENDING === $jobs[ $repo_id ]['status'] ) {
-			// Coalesce: keep the single scheduled run, move it to the newer head.
-			$jobs[ $repo_id ]['target_sha'] = $sha;
-			$jobs[ $repo_id ]['updated_at'] = $now;
-			$this->save( $jobs );
+		if ( isset( $jobs[ $repo_id ] ) ) {
+			if ( self::STATUS_PENDING === $jobs[ $repo_id ]['status'] ) {
+				// Coalesce: keep the single scheduled run, move it to the newer head.
+				$jobs[ $repo_id ]['target_sha'] = $sha;
+				$jobs[ $repo_id ]['next_sha']   = '';
+				$jobs[ $repo_id ]['updated_at'] = $now;
+				$this->save( $jobs );
+				// Re-assert the event: a job can be pending with its one-off event
+				// already consumed (or lost), and schedule() is idempotent.
+				$this->schedule( $repo_id, 0 );
 
-			return $jobs[ $repo_id ];
+				return $jobs[ $repo_id ];
+			}
+
+			if ( self::STATUS_RUNNING === $jobs[ $repo_id ]['status'] ) {
+				// The worker already captured its target. Replacing the job here
+				// would make it report the old SHA as completed while the newer
+				// head stayed outstanding with no event left to deploy it.
+				$running_sha = isset( $jobs[ $repo_id ]['target_sha'] ) ? (string) $jobs[ $repo_id ]['target_sha'] : '';
+				if ( $sha !== $running_sha ) {
+					$jobs[ $repo_id ]['next_sha']   = $sha;
+					$jobs[ $repo_id ]['updated_at'] = $now;
+					$this->save( $jobs );
+				}
+
+				return $jobs[ $repo_id ];
+			}
 		}
 
 		$jobs[ $repo_id ] = array(
 			'repo_id'    => $repo_id,
 			'slug'       => isset( $repo['slug'] ) ? $repo['slug'] : $repo_id,
 			'target_sha' => $sha,
+			'next_sha'   => '',
 			'source'     => sanitize_key( $source ),
 			'status'     => self::STATUS_PENDING,
 			'attempts'   => 0,
@@ -220,6 +241,8 @@ class Puck_Deploy_Queue {
 		$jobs[ $repo_id ]['updated_at'] = $jobs[ $repo_id ]['started_at'];
 		$this->save( $jobs );
 
+		$running_sha = (string) $jobs[ $repo_id ]['target_sha'];
+
 		$result = $this->upgrader->upgrade(
 			$repo['slug'],
 			$repo['type'],
@@ -258,6 +281,23 @@ class Puck_Deploy_Queue {
 		} else {
 			$jobs[ $repo_id ]['status'] = self::STATUS_COMPLETED;
 			$jobs[ $repo_id ]['error']  = '';
+		}
+
+		// A delivery that arrived while this deploy was running named a newer
+		// head. Turn it into the next run instead of letting this result close
+		// the job and leave that revision undeployed.
+		$follow_up = isset( $jobs[ $repo_id ]['next_sha'] ) ? (string) $jobs[ $repo_id ]['next_sha'] : '';
+		if ( '' !== $follow_up && $follow_up !== $running_sha ) {
+			$jobs[ $repo_id ]['status']     = self::STATUS_PENDING;
+			$jobs[ $repo_id ]['target_sha'] = $follow_up;
+			$jobs[ $repo_id ]['next_sha']   = '';
+			$jobs[ $repo_id ]['attempts']   = 0;
+			$jobs[ $repo_id ]['error']      = '';
+			$jobs[ $repo_id ]['started_at'] = '';
+			$this->save( $jobs );
+			$this->schedule( $repo_id, 0 );
+
+			return;
 		}
 
 		$this->save( $jobs );

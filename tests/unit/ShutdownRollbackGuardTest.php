@@ -50,6 +50,9 @@ final class ShutdownRollbackGuardTest extends TestCase {
 		Functions\when( 'wp_json_encode' )->alias( 'json_encode' );
 		Functions\when( 'current_time' )->justReturn( '2026-11-06 12:00:00' );
 		Functions\when( 'get_current_user_id' )->justReturn( 0 );
+		// A successful fatal rollback re-baselines the restored tree through the
+		// container's registry; with no repositories the lookup is a no-op.
+		Functions\when( 'get_option' )->justReturn( array() );
 		Functions\when( 'wp_normalize_path' )->alias(
 			static function ( $value ) {
 				return str_replace( '\\', '/', (string) $value );

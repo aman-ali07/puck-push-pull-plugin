@@ -35,6 +35,9 @@ class WpdbStub {
 	/** @var mixed */
 	public $get_var_result = null;
 
+	/** @var string Last database error, mirroring wpdb::last_error. */
+	public $last_error = '';
+
 	/** @var int Default return value for query(). */
 	public $query_result = 1;
 

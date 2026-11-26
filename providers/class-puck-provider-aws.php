@@ -340,10 +340,10 @@ class Puck_Provider_AWS extends Puck_Abstract_Provider {
 	 * Recursively lists every file path in a CodeCommit folder.
 	 *
 	 * @param array  $config Repository config.
-	 * @param string $folder Folder path relative to the repository root.
+	 * @param string $folder Fully-qualified folder path in the repository.
 	 * @param string $ref    Branch, tag, or commit SHA.
 	 * @param int    $depth  Recursion depth.
-	 * @return array|WP_Error Relative file paths.
+	 * @return array|WP_Error Fully-qualified file paths.
 	 */
 	private function list_archive_files( array $config, string $folder, string $ref, int $depth ) {
 		if ( $depth > 25 ) {
@@ -373,18 +373,20 @@ class Puck_Provider_AWS extends Puck_Abstract_Provider {
 			}
 
 			foreach ( isset( $response['files'] ) && is_array( $response['files'] ) ? $response['files'] : array() as $file ) {
-				if ( ! empty( $file['relativePath'] ) ) {
-					$paths[] = ltrim( (string) $file['relativePath'], '/' );
+				$path = $this->archive_entry_path( $file );
+				if ( '' !== $path ) {
+					$paths[] = $path;
 					++$fetched;
 				}
 			}
 
 			foreach ( isset( $response['subFolders'] ) && is_array( $response['subFolders'] ) ? $response['subFolders'] : array() as $sub ) {
-				if ( empty( $sub['relativePath'] ) ) {
+				$folder_path = $this->archive_entry_path( $sub );
+				if ( '' === $folder_path ) {
 					continue;
 				}
 
-				$children = $this->list_archive_files( $config, (string) $sub['relativePath'], $ref, $depth + 1 );
+				$children = $this->list_archive_files( $config, $folder_path, $ref, $depth + 1 );
 				if ( is_wp_error( $children ) ) {
 					return $children;
 				}
@@ -399,6 +401,29 @@ class Puck_Provider_AWS extends Puck_Abstract_Provider {
 		}
 
 		return $paths;
+	}
+
+	/**
+	 * Resolves a fully-qualified repository path from a GetFolder node.
+	 *
+	 * CodeCommit reports `relativePath` against the queried folder, but
+	 * GetFolder, GetFile, and the ZIP entry names all need the path from the
+	 * repository root. `absolutePath` is that path, so it wins whenever the
+	 * API supplies it.
+	 *
+	 * @param array $node File or subFolder record from a GetFolder response.
+	 * @return string Fully-qualified path, or '' when the node has no usable path.
+	 */
+	private function archive_entry_path( array $node ) {
+		if ( isset( $node['absolutePath'] ) && is_string( $node['absolutePath'] ) ) {
+			return ltrim( $node['absolutePath'], '/' );
+		}
+
+		if ( isset( $node['relativePath'] ) && is_string( $node['relativePath'] ) ) {
+			return ltrim( $node['relativePath'], '/' );
+		}
+
+		return '';
 	}
 
 	/**

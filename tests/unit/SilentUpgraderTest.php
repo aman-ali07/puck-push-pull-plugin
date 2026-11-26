@@ -32,6 +32,7 @@ final class SilentUpgraderTest extends TestCase {
 		Functions\when( 'wp_json_encode' )->alias( 'json_encode' );
 		Functions\when( 'current_time' )->justReturn( '2026-11-06 12:00:00' );
 		Functions\when( 'get_current_user_id' )->justReturn( 0 );
+		Functions\when( 'get_option' )->justReturn( array() );
 		Functions\when( 'wp_clean_themes_cache' )->justReturn( true );
 		Functions\when( 'wp_clean_plugins_cache' )->justReturn( true );
 	}
@@ -119,6 +120,13 @@ final class SilentUpgraderTest extends TestCase {
 			public $manifests = array();
 
 			/**
+			 * Re-baselines requested after a rollback restored a snapshot.
+			 *
+			 * @var array<int, string>
+			 */
+			public $rebaselines = array();
+
+			/**
 			 * @param string $dir    Entity directory.
 			 * @param array  $states Revision states.
 			 */
@@ -177,7 +185,100 @@ final class SilentUpgraderTest extends TestCase {
 			public function refresh_manifest( $id, $sha, array $paths = array() ) {
 				$this->manifests[] = array( $id, $sha, $paths );
 			}
+
+			/**
+			 * Records a post-rollback re-baseline without touching option storage.
+			 *
+			 * @param string $id Repository ID.
+			 * @return bool
+			 */
+			public function rebaseline_after_rollback( $id ) {
+				$this->rebaselines[] = $id;
+
+				return true;
+			}
 		};
+	}
+
+	/**
+	 * A legacy record with no revision at all still installs files. Skipping the
+	 * baseline in that case makes the next push commit the deployed tree back.
+	 */
+	public function test_a_deploy_without_a_resolvable_sha_still_refreshes_the_manifest(): void {
+		$dir = sys_get_temp_dir() . '/puck-nosha-' . uniqid();
+		mkdir( $dir );
+		file_put_contents( $dir . '/style.css', "/*\nTheme Name: Demo\nVersion: 1.0.0\n*/\n" );
+
+		$registry = $this->registry_at(
+			$dir,
+			array(
+				'remote_head_sha' => '',
+				'last_commit_sha' => '',
+			)
+		);
+		$backup   = new class() extends \Puck_Backup_Manager {
+			/**
+			 * @param string $slug Slug.
+			 * @param string $type Entity type.
+			 * @return string
+			 */
+			public function create_snapshot( $slug, $type = 'theme' ) {
+				return '/tmp/puck-demo-theme.zip';
+			}
+		};
+
+		$GLOBALS['puck_test_upgrade_result'] = true;
+		$result = ( new \Puck_Silent_Upgrader( $registry, $backup ) )->upgrade( 'demo-theme', 'theme' );
+
+		$this->assertTrue( $result );
+		$this->assertCount( 1, $registry->manifests, 'The installed tree must become the baseline even without a SHA.' );
+
+		unlink( $dir . '/style.css' );
+		unlink( $dir . '/.gitcommit' );
+		rmdir( $dir );
+	}
+
+	/**
+	 * A crash later in the same request must not roll back a deploy that already
+	 * succeeded, so the guard armed at snapshot time has to be disarmed on exit.
+	 */
+	public function test_a_finished_deploy_disarms_the_fatal_rollback_guard(): void {
+		$dir = sys_get_temp_dir() . '/puck-disarm-' . uniqid();
+		mkdir( $dir );
+		file_put_contents( $dir . '/style.css', "/*\nTheme Name: Demo\nVersion: 1.0.0\n*/\n" );
+
+		$property = new \ReflectionProperty( \Puck_Backup_Manager::class, 'active_upgrade' );
+		$property->setAccessible( true );
+		$property->setValue(
+			null,
+			array(
+				'slug'        => 'demo-theme',
+				'type'        => 'theme',
+				'source_dir'  => $dir,
+				'backup_path' => '/tmp/puck-demo-theme.zip',
+			)
+		);
+
+		$backup = new class() extends \Puck_Backup_Manager {
+			/**
+			 * @param string $slug Slug.
+			 * @param string $type Entity type.
+			 * @return string
+			 */
+			public function create_snapshot( $slug, $type = 'theme' ) {
+				return '/tmp/puck-demo-theme.zip';
+			}
+		};
+
+		$GLOBALS['puck_test_upgrade_result'] = true;
+		$result = ( new \Puck_Silent_Upgrader( $this->registry_at( $dir ), $backup ) )->upgrade( 'demo-theme', 'theme' );
+
+		$this->assertTrue( $result );
+		$this->assertSame( array(), $property->getValue(), 'The guard must be disarmed once the deploy is finished.' );
+
+		unlink( $dir . '/style.css' );
+		unlink( $dir . '/.gitcommit' );
+		rmdir( $dir );
 	}
 
 	/**
@@ -265,7 +366,8 @@ final class SilentUpgraderTest extends TestCase {
 
 		$GLOBALS['puck_test_upgrade_result'] = new \WP_Error( 'puck_download_failed', 'Download failed.' );
 
-		$result = ( new \Puck_Silent_Upgrader( $this->registry_at( $dir ), $backup ) )->upgrade( 'demo-theme', 'theme' );
+		$registry = $this->registry_at( $dir );
+		$result   = ( new \Puck_Silent_Upgrader( $registry, $backup ) )->upgrade( 'demo-theme', 'theme' );
 
 		$this->assertInstanceOf( \WP_Error::class, $result );
 		$this->assertSame( 'puck_download_failed', $result->get_error_code(), 'The original error must survive the rollback unchanged.' );
@@ -273,6 +375,11 @@ final class SilentUpgraderTest extends TestCase {
 		$this->assertCount( 1, $backup->restored, 'A failed deploy must restore the snapshot exactly once.' );
 		$this->assertSame( '/tmp/puck-demo-theme.zip', $backup->restored[0][0] );
 		$this->assertSame( $dir, $backup->restored[0][1], 'The restore must target the entity directory.' );
+		$this->assertSame(
+			array( 'theme-demo-theme' ),
+			$registry->rebaselines,
+			'The manifest must describe the restored tree, or auto-push commits a revert of the shared branch.'
+		);
 
 		$row = $this->wpdb->inserts[0]['data'];
 		$this->assertSame( 'failed', $row['status'] );

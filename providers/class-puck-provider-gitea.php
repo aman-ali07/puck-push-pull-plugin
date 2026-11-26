@@ -299,7 +299,8 @@ class Puck_Provider_Gitea extends Puck_Abstract_Provider {
 		$repo    = $config['repo_name'];
 		$headers = $this->get_auth_headers( $config );
 
-		$latest_sha = '';
+		$latest_sha              = '';
+		$last_delete_without_sha = false;
 
 		// Gitea update/create files via contents API.
 		foreach ( $files as $file ) {
@@ -335,6 +336,16 @@ class Puck_Provider_Gitea extends Puck_Abstract_Provider {
 				if ( is_wp_error( $del_res ) ) {
 					return $del_res;
 				}
+
+				// A delete response may carry the new head SHA. Without one the
+				// branch must be read back at the end: the last known SHA still
+				// describes the state before this deletion.
+				if ( isset( $del_res['commit']['sha'] ) && '' !== $del_res['commit']['sha'] ) {
+					$latest_sha              = $del_res['commit']['sha'];
+					$last_delete_without_sha = false;
+				} else {
+					$last_delete_without_sha = true;
+				}
 				continue;
 			}
 
@@ -359,9 +370,10 @@ class Puck_Provider_Gitea extends Puck_Abstract_Provider {
 			if ( isset( $res['commit']['sha'] ) ) {
 				$latest_sha = $res['commit']['sha'];
 			}
+			$last_delete_without_sha = false;
 		}
 
-		if ( '' === $latest_sha ) {
+		if ( '' === $latest_sha || $last_delete_without_sha ) {
 			$branch_commit = $this->get_branch_commit( $config, $branch );
 			if ( is_wp_error( $branch_commit ) || empty( $branch_commit['sha'] ) ) {
 				return new WP_Error(

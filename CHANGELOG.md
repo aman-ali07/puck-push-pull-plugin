@@ -6,6 +6,46 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 
 ---
 
+## [Unreleased] — 2026-11-26
+
+Production-readiness hardening pass. No version constant or schema change; every
+fix below was reproduced with a failing test first.
+
+### Fixed
+
+- **An update that cannot be installed is no longer advertised.** A failed
+  archive build left core with an empty package URL behind an "Update now"
+  button. Both release and commit channels now require a usable package (TASK-77).
+- **A failed manifest write is no longer reported as a successful push.** The
+  revision state stays unchanged and the call returns
+  `puck_manifest_write_failed`, so the next scheduled run cannot re-commit the
+  same files (TASK-78).
+- **Automatic rollbacks now re-baseline the manifest.** A failed deploy restored
+  the files but left the baseline on the failed revision; with auto-push enabled
+  that committed a revert of the shared branch. The fatal-error guard does the
+  same, and is now disarmed once a deploy finishes (TASK-79).
+- **A webhook database fault is no longer answered as a duplicate delivery.**
+  Unique-key races stay duplicates; every other insert error returns an error
+  and a 500 so the provider retries (TASK-80).
+- **A delivery arriving during a running deploy is deployed next.** The worker
+  no longer marks its old target over a newer queued head (TASK-81).
+- **CodeCommit archives keep fully-qualified paths**, so nested files are no
+  longer flattened into the repository root and folder queries target the right
+  directory. **Gitea/Codeberg pushes report the post-delete commit SHA**, so a
+  batch ending in a delete no longer causes a divergence conflict on the next
+  push (TASK-82).
+- **A deploy from a record with no revision still re-baselines the manifest**,
+  and a coalesced queued job re-asserts its cron event instead of waiting
+  forever (TASK-84).
+
+### Verification
+
+241 tests / 705 assertions; lint (82 files), PHPCS, PHPStan and the 18-check
+release gate all green. The real-WordPress E2E and the self-hosted Gitea live
+lane were re-run against the changed tree.
+
+---
+
 ## [1.1.1] — 2026-11-10
 
 **Runtime version constant:** `PUCK_VERSION` = `1.1.1`
