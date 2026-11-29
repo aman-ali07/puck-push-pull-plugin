@@ -24,7 +24,11 @@ Puck Push & Pull connects a WordPress theme or plugin to a Git repository. Push 
 
 **Secrets are encrypted at rest.** Provider tokens are stored encrypted with AES-256-GCM, keyed from your WordPress salts. No credentials are written to files, and nothing is sent to any server other than the Git provider you configure.
 
-**Supported providers:** GitHub, GitLab, Bitbucket, Gitea / Forgejo, Codeberg, Azure DevOps Repos, and AWS CodeCommit.
+**Install a theme or plugin from a Git repository.** Under Appearance &rarr; Themes, use **Add Theme from Git**; under Plugins, use **Add Plugin from Git**. Paste a repository URL or enter the provider, owner and repository. The plugin downloads the archive, validates it before WordPress extracts it, installs it at the slug you choose, connects it to the repository, and writes a fresh sync baseline. It will not overwrite an existing theme or plugin, and automatic deployment stays off until you enable it.
+
+**Each theme and plugin has its own config file.** A credential-free `puck.json` in the installed entity records which repository and branch it tracks. After changing those settings in Puck, use **Push config** on the repository card to commit just that file to the remote, with the same divergence protection as a normal push. Tokens, webhook secrets and self-hosted API URLs are never written to the file.
+
+**Launch platforms:** GitHub, GitLab and Bitbucket are the three platforms this release starts with for install-from-Git. Gitea / Forgejo, Codeberg, Azure DevOps Repos and AWS CodeCommit remain available for connecting existing themes and plugins. The install-by-URL shortcut accepts only the hosted github.com, gitlab.com and bitbucket.org domains; self-hosted instances are configured through the usual repository form.
 
 **Also included:** an audit log with correlation IDs, a WP-CLI suite (`wp puck status`, `wp puck diff`, `wp puck push`, `wp puck pull`, `wp puck logs`, `wp puck rollback`, `wp puck jobs`), and scheduled update checks with automatic log pruning.
 

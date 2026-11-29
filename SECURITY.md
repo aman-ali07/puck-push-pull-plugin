@@ -134,7 +134,7 @@ All external inputs are sanitized at the boundary:
 - `$_GET` admin tab selector: `sanitize_key( $_GET['tab'] )`.
 - Repo fields: `sanitize_key`, `sanitize_file_name`, `sanitize_text_field`, `esc_url_raw`, `in_array()` for `channel`.
 - Manifest paths: relative paths derived from filesystem traversal; provider-provided paths accepted as-is (archive roots normalized by `upgrader_source_selection`).
-- **Downloaded archives (1.1.0):** `Puck_Archive_Sanitizer` rejects `..` segments, absolute POSIX paths, Windows drive paths, null bytes, symlinks, archives with >10,000 entries, and archives whose uncompressed size exceeds 100 MB. Validation runs through `upgrader_pre_download` only during Puck-initiated upgrades.
+- **Downloaded archives (1.1.0):** `Puck_Archive_Sanitizer` rejects `..` segments, absolute POSIX paths, Windows drive paths, null bytes, symlinks, archives with >10,000 entries, and archives whose uncompressed size exceeds 100 MB. Validation runs through `upgrader_pre_download` during Puck-initiated upgrades, and install-from-Git validates the downloaded archive explicitly before handing the local path to WordPress.
 
 **Remaining gaps:**
 - No nonce validation on the webhook route (by design — it uses signatures instead).
@@ -168,13 +168,14 @@ All external inputs are sanitized at the boundary:
 |---|---|---|
 | Credential theft from DB | AES-256-GCM encrypted at rest | Requires WP salt access (same as any WP plugin) |
 | Credential leakage in logs/UI | `mask()` + sanitized payload + never-in-REST/JS | Unverified payload fields; audit log grows unbounded |
-| Replay webhook | Signatures verified | **None implemented** — replay/idempotency gap |
+| Replay webhook | Signatures verified + `(repo_id, payload_hash)` idempotency store | Proof is bounded to concurrent processes on one host; provider-delivered replays are not exercised |
 | Spoofed repo branch | Branch filtering + normalized parser | Branch names still trust provider payload |
-| Malicious archive | `Puck_Archive_Sanitizer` before extraction (traversal, absolute paths, null bytes, symlinks, size/entry limits) | Validation is scoped to Puck upgrades; local symlinks are not explicitly validated |
-| Privilege escalation | `manage_options` on REST routes | CLI has no plugin-level auth (operator shell access) |
-| Concurrent destructive ops | None | Locking not implemented (PRD gap) |
-| Backup public access | `.htaccess` + `index.php` in backup dir | Backups sit in web root; external storage not supported |
-| Salt rotation | — | **No recovery procedure implemented** |
+| Malicious archive | `Puck_Archive_Sanitizer` before extraction (traversal, absolute paths, null bytes, symlinks, size/entry limits), on both upgrade and install paths | No compression-ratio check; Windows symlink attributes are not detected |
+| Privilege escalation | `manage_options` on all `puck/v1/admin/*` routes | CLI has no plugin-level auth (operator shell access); the webhook route is public by design and verified cryptographically |
+| Concurrent destructive ops | Per-repository operation lock + webhook event store + deploy queue | Multi-host contention is not proven |
+| Backup public access | `.htaccess` + `web.config` + `index.php` + unguessable directory token in the backup dir | Backups sit in web root; external storage not supported |
+| Salt rotation | Documented re-entry/re-verification flow (`Settings & Vault`) | A token whose plaintext was never recorded cannot be recovered |
+| Install from Git | Host allowlist (GitHub/GitLab/Bitbucket hosted domains), strict owner/repo/slug allowlist, target-exists refusal, sanitized archive, `auto_deploy`/`auto_push` off on install | Pasted URLs are hosted-only; the manual enterprise-URL field still accepts internal hosts |
 
 ---
 

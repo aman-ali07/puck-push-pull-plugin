@@ -143,6 +143,14 @@ class Puck_Manifest_Scanner {
 	 * @return bool
 	 */
 	public function is_ignored( $path, array $patterns ) {
+		// The per-entity sync config travels with the entity and is pushed by the
+		// dedicated config operation. An entity's own `.gitignore` (or a broad
+		// `*.json` rule) must not be able to hide it: the baseline would omit the
+		// file and every config push would then report "no changes" forever.
+		if ( Puck_Entity_Config::FILE_NAME === $path ) {
+			return false;
+		}
+
 		$parts = explode( '/', $path );
 
 		foreach ( $patterns as $pattern ) {

@@ -24,6 +24,25 @@
 		return $('<div>').text(value == null ? '' : String(value)).html();
 	};
 
+	/**
+	 * Returns the localized config object available on the current screen.
+	 *
+	 * The dashboard localizes puckData, while the standalone install pages
+	 * localize only puckInstallData. Handlers shared by both screens resolve
+	 * their endpoint and nonce through here.
+	 *
+	 * @return {Object} Localized config, or an empty object when neither is present.
+	 */
+	var puckConfig = function() {
+		if (typeof puckInstallData !== 'undefined' && puckInstallData) {
+			return puckInstallData;
+		}
+		if (typeof puckData !== 'undefined' && puckData) {
+			return puckData;
+		}
+		return {};
+	};
+
 	var PuckApp = {
 		init: function() {
 			this.bindEvents();
@@ -230,6 +249,18 @@
 						btn.text(original);
 					}, 1800);
 				});
+			});
+
+			// Install from Git on the native "add new" screens.
+			$('#puck-install-form').on('submit', function(e) {
+				e.preventDefault();
+				self.installFromGit($(this));
+			});
+
+			// Write and push puck.json for a tracked repository.
+			$(document).on('click', '.puck-action-push-config', function(e) {
+				e.preventDefault();
+				self.pushConfig($(this));
 			});
 		},
 
@@ -611,6 +642,138 @@
 					btn.prop('disabled', false).html('<span class="dashicons dashicons-upload"></span> Commit & Push Changes to Remote');
 				}
 			});
+		},
+
+		/**
+		 * Submits the "Add from Git" form. Server text is escaped and the
+		 * operator is pointed at the overview instead of being redirected.
+		 *
+		 * @param {Object} $form jQuery-wrapped install form.
+		 * @return {void}
+		 */
+		installFromGit: function($form) {
+			var cfg    = puckConfig();
+			var btn    = $('#puck-btn-install');
+			var status = $('#puck-install-status');
+			var strings = cfg.strings || {};
+
+			var payload = {
+				type: $form.data('type'),
+				url: $.trim($('#puck_install_url').val() || ''),
+				provider: $('#puck_install_provider').val(),
+				owner: $.trim($('#puck_install_owner').val() || ''),
+				repo_name: $.trim($('#puck_install_repo_name').val() || ''),
+				branch: $.trim($('#puck_install_branch').val() || ''),
+				name: $.trim($('#puck_install_name').val() || ''),
+				slug: $.trim($('#puck_install_slug').val() || ''),
+				token: $.trim($('#puck_install_token').val() || '')
+			};
+
+			btn.prop('disabled', true);
+			status.removeClass('puck-install-error puck-install-success')
+				.addClass('puck-install-progress')
+				.text(strings.installing || 'Installing from Git...');
+
+			$.ajax({
+				url: cfg.restUrl + '/install',
+				method: 'POST',
+				beforeSend: function(xhr) {
+					xhr.setRequestHeader('X-WP-Nonce', cfg.nonce);
+				},
+				contentType: 'application/json',
+				data: JSON.stringify(payload),
+				success: function(res) {
+					var message = (res && res.message) ? res.message : (strings.success || 'Installed successfully.');
+					status.removeClass('puck-install-progress').addClass('puck-install-success');
+					status.html('<span class="dashicons dashicons-yes"></span> ' + escapeHtml(message));
+
+					if (res && res.repo_id) {
+						var overview = 'admin.php?page=puck-push-pull&tab=overview';
+						status.append(document.createTextNode(' '));
+						status.append($('<a>').attr('href', overview).text(strings.viewOverview || 'View in overview'));
+						status.append(document.createTextNode(' — ' + escapeHtml(res.repo_id)));
+					}
+				},
+				error: function(xhr) {
+					var msg = (xhr.responseJSON && (xhr.responseJSON.error || xhr.responseJSON.message))
+						? (xhr.responseJSON.error || xhr.responseJSON.message)
+						: (strings.error || 'Installation failed.');
+					status.removeClass('puck-install-progress').addClass('puck-install-error').text(msg);
+				},
+				complete: function() {
+					btn.prop('disabled', false);
+				}
+			});
+		},
+
+		/**
+		 * Writes puck.json into a tracked entity and pushes only that file.
+		 *
+		 * @param {Object} $btn jQuery-wrapped push-config button.
+		 * @return {void}
+		 */
+		pushConfig: function($btn) {
+			var self    = this;
+			var cfg     = puckConfig();
+			var strings = cfg.strings || {};
+			var id      = $btn.data('id');
+			if (!id) {
+				return;
+			}
+
+			$btn.prop('disabled', true).text(strings.installing || 'Updating...');
+
+			$.ajax({
+				url: cfg.restUrl + '/push-config',
+				method: 'POST',
+				beforeSend: function(xhr) {
+					xhr.setRequestHeader('X-WP-Nonce', cfg.nonce);
+				},
+				contentType: 'application/json',
+				data: JSON.stringify({
+					repo_id: id,
+					message: strings.pushConfig || 'Puck: update puck.json'
+				}),
+				success: function(res) {
+					var message = (res && res.new_commit_sha)
+						? 'Pushed config in commit ' + res.new_commit_sha.substring(0, 8)
+						: (strings.success || 'Config pushed.');
+					self.notify(message, true);
+				},
+				error: function(xhr) {
+					var msg = (xhr.responseJSON && (xhr.responseJSON.error || xhr.responseJSON.message))
+						? (xhr.responseJSON.error || xhr.responseJSON.message)
+						: (strings.error || 'Could not push the config file.');
+					self.notify(msg, false);
+				},
+				complete: function() {
+					$btn.prop('disabled', false).html('<span class="dashicons dashicons-admin-settings"></span> Push config');
+				}
+			});
+		},
+
+		/**
+		 * Shows a short-lived notice, reusing an existing notice element when
+		 * the screen provides one.
+		 *
+		 * @param {string}  message Server message (escaped here).
+		 * @param {boolean} success Whether the request succeeded.
+		 * @return {void}
+		 */
+		notify: function(message, success) {
+			var html = '<div class="puck-badge ' + (success ? 'puck-badge-emerald' : 'puck-badge-amber') + '">'
+				+ escapeHtml(message) + '</div>';
+			var $notice = $('#puck-notice');
+			if ($notice.length) {
+				$notice.html(html).show();
+				return;
+			}
+
+			var $temporary = $('<div class="notice is-dismissible puck-inline-notice"></div>').html(html);
+			$('.puck-wrap').first().prepend($temporary);
+			window.setTimeout(function() {
+				$temporary.remove();
+			}, 5000);
 		}
 	};
 

@@ -117,6 +117,25 @@ final class FolderNormalizerTest extends TestCase {
 	}
 
 	/**
+	 * Core hands extraction failures to this filter as WP_Error. Forwarding it
+	 * unchanged is the only safe response; treating it as a path made the real
+	 * WordPress upgrader crash with a TypeError instead of reporting the error.
+	 */
+	public function test_an_extraction_error_is_passed_through_unchanged(): void {
+		$error      = new \WP_Error( 'puck_unzip_failed', 'The package could not be extracted.' );
+		$normalizer = new \Puck_Folder_Normalizer( $this->registry() );
+
+		$result = $normalizer->normalize_source_folder(
+			$error,
+			'/tmp/wp-upgrade/',
+			null,
+			array( 'puck_slug' => 'demo-theme' )
+		);
+
+		$this->assertSame( $error, $result );
+	}
+
+	/**
 	 * A slug carrying a path separator must resolve to a single directory name.
 	 * `basename()` alone is not enough — `..` survives it — so the guard rejects
 	 * the dot entries explicitly.

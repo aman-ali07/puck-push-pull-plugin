@@ -25,6 +25,7 @@
 			var self = this;
 
 			$(document).ready(function() {
+				self.injectInstallLinks();
 				self.processThemesPage();
 				self.processPluginsPage();
 				self.bindEvents();
@@ -34,6 +35,38 @@
 					self.observeThemes();
 				}
 			});
+		},
+
+		/**
+		 * Adds a compact "add from Git" link to the native list screens.
+		 *
+		 * These links point at the dedicated admin pages; the deploy handler
+		 * below is intentionally left untouched.
+		 *
+		 * @return {void}
+		 */
+		injectInstallLinks: function() {
+			var strings = (puckNativeData.strings && typeof puckNativeData.strings === 'object')
+				? puckNativeData.strings
+				: {};
+			var themeLabel = strings.addThemeFromGit || 'Add Theme from Git';
+			var pluginLabel = strings.addPluginFromGit || 'Add Plugin from Git';
+
+			if ($('.theme-browser').length && !$('.puck-add-theme-from-git').length) {
+				$('<a>', {
+					'class': 'page-title-action puck-add-theme-from-git',
+					'href': 'admin.php?page=puck-add-theme',
+					'text': themeLabel
+				}).insertBefore($('.theme-browser').first());
+			}
+
+			if ($('#the-list').length && !$('.puck-add-plugin-from-git').length) {
+				$('<a>', {
+					'class': 'page-title-action puck-add-plugin-from-git',
+					'href': 'admin.php?page=puck-add-plugin',
+					'text': pluginLabel
+				}).insertBefore($('#the-list').first());
+			}
 		},
 
 		/**

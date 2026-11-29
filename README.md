@@ -101,22 +101,41 @@ the normal path until you opt in.
 
 ## Supported Git providers
 
-Seven drivers implement one provider interface. The two states below are deliberately
-separate, because "the code exists" and "someone has watched it talk to the real service" are
-different claims:
+Seven drivers implement one provider interface. **GitHub, GitLab and Bitbucket are the launch
+platforms for this release**: they are the three hosts from which a theme or plugin can be
+installed by pasting a repository URL, and they are the three shown first in the admin UI.
+The other drivers remain available for connecting an existing theme or plugin.
+
+"Implemented" and "verified against the real service" are deliberately kept separate:
 
 | Provider | Driver | State |
 |---|---|---|
-| GitHub (.com & Enterprise Server) | `Puck_Provider_GitHub` | Implemented; contract-tested **and verified live** — 18/18 checks on two consecutive runs against a disposable private repository |
-| GitLab (.com & self-hosted) | `Puck_Provider_GitLab` | Implemented; covered by contract tests, **no live round trip recorded** |
-| Atlassian Bitbucket Cloud | `Puck_Provider_Bitbucket` | Implemented; covered by contract tests, **no live round trip recorded** |
-| Gitea & Forgejo | `Puck_Provider_Gitea` | Implemented; covered by contract tests, **no live round trip recorded** |
-| Codeberg.org | `Puck_Provider_Codeberg` | Implemented; covered by contract tests, **no live round trip recorded** |
-| Microsoft Azure DevOps Repos | `Puck_Provider_Azure` | Implemented; covered by contract tests, **no live round trip recorded** |
-| AWS CodeCommit | `Puck_Provider_AWS` | Implemented; covered by contract tests, **no live round trip recorded** |
+| GitHub (.com & Enterprise Server) | `Puck_Provider_GitHub` | Contract-tested **and verified live** — full write round trip on a disposable private repository; hosted-only install by URL |
+| GitLab (.com & self-hosted) | `Puck_Provider_GitLab` | Contract-tested; self-hosted CE **20/20 live** with write round trip; hosted GitLab.com read paths only. Self-hosted install must use the manual repository form |
+| Atlassian Bitbucket Cloud | `Puck_Provider_Bitbucket` | Contract-tested; hosted read paths only — **the write lane needs an app password** before Bitbucket can be called live-verified |
+| Gitea & Forgejo | `Puck_Provider_Gitea` | Contract-tested; self-hosted **20/20 live** |
+| Codeberg.org | `Puck_Provider_Codeberg` | Contract-tested; read paths exercised live |
+| Microsoft Azure DevOps Repos | `Puck_Provider_Azure` | Implemented and contract-tested; no live lane |
+| AWS CodeCommit | `Puck_Provider_AWS` | Implemented and contract-tested; no live lane |
 
-**Please report a driver that gets something wrong** — the contract tests pin request shapes and
-error handling, but they cannot prove a live API accepts them.
+The current evidence, including exactly what each lane did and did not prove, is in
+`TESTING.md` and `docs/PRODUCTION_READINESS.md`. Please report a driver that gets something
+wrong — contract tests pin request shapes and error handling, but they cannot prove a live API
+accepts them.
+
+### Install from Git, and per-entity config
+
+`Appearance → Add Theme from Git` and `Plugins → Add Plugin from Git` install a theme or plugin
+from a hosted GitHub/GitLab/Bitbucket repository. Puck pins the download to the commit it read,
+validates the ZIP, normalizes the provider's root folder to your chosen slug, installs through
+WordPress's native upgrader, and registers the repository with a fresh manifest baseline. It
+refuses to overwrite an existing entity and leaves both automations off until you enable them.
+
+Every tracked entity also has a credential-free `puck.json` recording its repository and branch.
+The **Push config** action on a repository card commits just that file, with the same divergence
+guard as a normal push. The install flows are covered by `tests/e2e/install-boot.php` against a
+real WordPress install (fixture driver, no credentials); see the audit document for the residual
+live-provider gaps.
 
 AWS CodeCommit exposes no archive endpoint, so Puck assembles the package from `GetFolder` /
 `GetFile` and feeds it to the WordPress upgrader locally; the per-file API limit is 6 MB and the

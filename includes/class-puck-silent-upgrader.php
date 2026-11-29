@@ -537,7 +537,7 @@ class Puck_Silent_Upgrader {
 	 * @param string $context Where the directory is, for the message ('before installation', 'after installation').
 	 * @return true|WP_Error
 	 */
-	protected function check_entity_health( $dir, $type, $context ) {
+	public function check_entity_health( $dir, $type, $context ) {
 		if ( ! is_dir( $dir ) ) {
 			return new WP_Error(
 				'puck_deploy_unhealthy',

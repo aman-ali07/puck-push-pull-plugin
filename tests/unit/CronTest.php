@@ -180,11 +180,12 @@ final class CronTest extends TestCase {
 			 * @param string $repo_id Repository ID.
 			 * @param string $message Commit message.
 			 * @param string $branch  Target branch.
-			 * @param bool   $force   Bypass divergence check.
+			 * @param bool   $force      Bypass divergence check.
+			 * @param array  $only_paths Optional paths to restrict the push to.
 			 * @return array|\WP_Error
 			 */
-			public function execute_push( $repo_id, $message, $branch = '', $force = false ) {
-				$this->pushed[] = array( $repo_id, $message, $branch, $force );
+			public function execute_push( $repo_id, $message, $branch = '', $force = false, array $only_paths = array() ) {
+				$this->pushed[] = array( $repo_id, $message, $branch, $force, $only_paths );
 
 				return $this->push_result;
 			}

@@ -207,6 +207,28 @@ class Puck_Rest_API {
 				'permission_callback' => array( $this, 'check_admin_permission' ),
 			)
 		);
+
+		// Install a theme or plugin straight from a Git repository.
+		register_rest_route(
+			$namespace,
+			'/install',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'api_install_entity' ),
+				'permission_callback' => array( $this, 'check_admin_permission' ),
+			)
+		);
+
+		// Write puck.json into a tracked entity and push only that file.
+		register_rest_route(
+			$namespace,
+			'/push-config',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'api_push_config' ),
+				'permission_callback' => array( $this, 'check_admin_permission' ),
+			)
+		);
 	}
 
 	/**
@@ -244,6 +266,185 @@ class Puck_Rest_API {
 	 */
 	public function check_admin_permission() {
 		return current_user_can( 'manage_options' );
+	}
+
+	/**
+	 * Installs a theme or plugin directly from a Git repository.
+	 *
+	 * Direct install is deliberately limited to the launch platforms: those are
+	 * the providers whose repository layout and download API are known to work
+	 * without extra per-install metadata. Everything else stays available
+	 * through the regular "connect repository" flow.
+	 *
+	 * @param WP_REST_Request $request REST request with install fields.
+	 * @return WP_REST_Response
+	 */
+	public function api_install_entity( WP_REST_Request $request ) {
+		$params = $request->get_json_params();
+		if ( ! is_array( $params ) ) {
+			$params = array();
+		}
+
+		$type     = isset( $params['type'] ) ? sanitize_key( $params['type'] ) : '';
+		$url      = isset( $params['url'] ) ? esc_url_raw( $params['url'] ) : '';
+		$provider = isset( $params['provider'] ) ? sanitize_key( $params['provider'] ) : '';
+
+		if ( ! in_array( $type, array( 'theme', 'plugin' ), true ) ) {
+			return new WP_REST_Response( array( 'error' => 'Invalid entity type. Choose a theme or a plugin.' ), 400 );
+		}
+
+		if ( '' !== $provider && ! in_array( $provider, Puck_Launch_Providers::ids(), true ) ) {
+			return new WP_REST_Response( array( 'error' => 'This provider is not supported for direct install.' ), 400 );
+		}
+
+		$args = array(
+			'type'      => $type,
+			'url'       => $url,
+			'provider'  => $provider,
+			'owner'     => isset( $params['owner'] ) ? sanitize_text_field( $params['owner'] ) : '',
+			'repo_name' => isset( $params['repo_name'] ) ? sanitize_text_field( $params['repo_name'] ) : '',
+			'branch'    => isset( $params['branch'] ) ? sanitize_text_field( $params['branch'] ) : '',
+			'token'     => isset( $params['token'] ) ? trim( $params['token'] ) : '',
+			'slug'      => isset( $params['slug'] ) ? sanitize_text_field( $params['slug'] ) : '',
+			'name'      => isset( $params['name'] ) ? sanitize_text_field( $params['name'] ) : '',
+			'channel'   => isset( $params['channel'] ) ? sanitize_text_field( $params['channel'] ) : '',
+		);
+
+		$result = $this->get_installer()->install( $args );
+
+		if ( is_wp_error( $result ) ) {
+			$body = array( 'error' => $result->get_error_message() );
+			$data = $result->get_error_data();
+			if ( null !== $data && '' !== $data ) {
+				$body['data'] = $data;
+			}
+
+			return new WP_REST_Response( $body, $this->install_error_status( $result->get_error_code() ) );
+		}
+
+		if ( ! is_array( $result ) ) {
+			return new WP_REST_Response( array( 'error' => 'The install did not complete.' ), 500 );
+		}
+
+		// The token is an input-only credential. Never let an installer's
+		// return value carry it back to the browser.
+		unset( $result['token'] );
+
+		return new WP_REST_Response( array_merge( $result, array( 'success' => true ) ), 200 );
+	}
+
+	/**
+	 * Writes `puck.json` into a tracked entity and pushes only that file.
+	 *
+	 * @param WP_REST_Request $request REST request with repo_id and message.
+	 * @return WP_REST_Response
+	 */
+	public function api_push_config( WP_REST_Request $request ) {
+		$params = $request->get_json_params();
+		if ( ! is_array( $params ) ) {
+			$params = array();
+		}
+
+		$repo_id = isset( $params['repo_id'] ) ? sanitize_key( $params['repo_id'] ) : '';
+		$message = isset( $params['message'] ) ? sanitize_text_field( $params['message'] ) : '';
+		if ( '' === $message ) {
+			$message = 'Puck: update puck.json';
+		}
+
+		$repo = $this->registry->get( $repo_id );
+		if ( ! $repo ) {
+			return new WP_REST_Response( array( 'error' => 'Repository not found.' ), 404 );
+		}
+
+		$written = $this->get_config()->write( $repo );
+		if ( is_wp_error( $written ) ) {
+			return new WP_REST_Response( array( 'error' => $written->get_error_message() ), 500 );
+		}
+
+		// Restrict the push to the config file so uncommitted entity edits are
+		// never swept into this administrative commit.
+		$result = $this->push_manager->execute_push(
+			$repo_id,
+			$message,
+			'',
+			false,
+			array( Puck_Entity_Config::FILE_NAME )
+		);
+
+		if ( is_wp_error( $result ) ) {
+			$code   = $result->get_error_code();
+			$status = 400;
+
+			if ( 'puck_divergence_conflict' === $code ) {
+				$status = 409;
+			} elseif ( 'puck_operation_locked' === $code ) {
+				$status = 429;
+			}
+
+			return new WP_REST_Response( array( 'error' => $result->get_error_message() ), $status );
+		}
+
+		return new WP_REST_Response( $result, 200 );
+	}
+
+	/**
+	 * Resolves the installer from the plugin container, with a safe fallback
+	 * for callers that construct the controller directly.
+	 *
+	 * @return Puck_Entity_Installer
+	 */
+	private function get_installer() {
+		$container = puck_push_pull();
+		if ( $container->installer instanceof Puck_Entity_Installer ) {
+			return $container->installer;
+		}
+
+		return new Puck_Entity_Installer( $this->registry, new Puck_Entity_Config( $this->registry ), puck_push_pull()->scanner );
+	}
+
+	/**
+	 * Resolves the per-entity config service from the plugin container.
+	 *
+	 * @return Puck_Entity_Config
+	 */
+	private function get_config() {
+		$container = puck_push_pull();
+		if ( $container->config instanceof Puck_Entity_Config ) {
+			return $container->config;
+		}
+
+		return new Puck_Entity_Config( $this->registry );
+	}
+
+	/**
+	 * Maps an installer error code to the HTTP status the client should see.
+	 *
+	 * Bad input, an unreachable target and an already-existing target are the
+	 * request's fault (400). Everything else is an operational failure (500).
+	 *
+	 * @param string $code Installer error code.
+	 * @return int
+	 */
+	private function install_error_status( $code ) {
+		$validation_codes = array(
+			'invalid_type',
+			'provider_not_supported',
+			'invalid_repo',
+			'target_exists',
+			'connection_failed',
+			'invalid_url',
+			'no_changes',
+		);
+
+		// The installer namespaces its codes (puck_install_*, puck_*), so match
+		// both the public contract and the concrete identifiers it emits.
+		foreach ( $validation_codes as $validation ) {
+			if ( $validation === $code || 'puck_install_' . $validation === $code || 'puck_' . $validation === $code ) {
+				return 400;
+			}
+		}
+
+		return 500;
 	}
 
 	/**

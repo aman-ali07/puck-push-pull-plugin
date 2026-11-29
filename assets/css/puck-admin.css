@@ -2782,3 +2782,88 @@ body.toplevel_page_puck-push-pull #wpbody-content {
 	color: #64748b;
 	margin: 0 0 16px 0;
 }
+
+/* ------------------------------------------------------------------
+ * Add from Git — standalone install screens
+ * --------------------------------------------------------------- */
+.puck-install-card {
+	max-width: 760px;
+}
+
+#puck-install-form {
+	display: flex;
+	flex-direction: column;
+	gap: 18px;
+	margin: 0;
+}
+
+.puck-install-intro {
+	margin: 6px 0 0;
+	color: var(--puck-text-body);
+	line-height: 1.6;
+}
+
+.puck-install-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 18px;
+}
+
+.puck-install-field label {
+	display: block;
+	margin-bottom: 6px;
+	font-weight: 600;
+	color: var(--puck-ink);
+}
+
+.puck-install-field .puck-input,
+.puck-install-field .puck-select {
+	width: 100%;
+}
+
+.puck-install-note {
+	margin: 0;
+	padding: 12px 14px;
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--puck-text-body);
+	background: var(--puck-emerald-light);
+	border-left: 3px solid var(--puck-primary);
+	border-radius: var(--puck-radius-sm);
+}
+
+.puck-install-actions {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 12px;
+}
+
+#puck-install-status {
+	min-height: 22px;
+	font-size: 13px;
+	color: var(--puck-text-muted);
+}
+
+#puck-install-status.puck-install-error {
+	color: var(--puck-rose);
+}
+
+#puck-install-status.puck-install-success {
+	color: var(--puck-primary);
+}
+
+#puck-install-status.puck-install-success a {
+	text-decoration: underline;
+}
+
+.puck-install-notice .dashicons {
+	color: var(--puck-primary);
+	vertical-align: middle;
+}
+
+@media screen and (max-width: 782px) {
+	.puck-install-grid {
+		grid-template-columns: 1fr;
+	}
+}

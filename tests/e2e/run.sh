@@ -67,6 +67,24 @@ else
 	fail "deploy path" "$DEPLOY_FAILURES deploy check(s) failed"
 fi
 
+echo "== install from Git (real Theme_Upgrader and Plugin_Upgrader) =="
+# Both entity types are installed from a provider-style archive through the real
+# native upgrader, with a fixture driver injected into the container so no
+# credential or network is needed. See tests/e2e/install-boot.php.
+INSTALL_LOG=$(mktemp)
+set +e
+wp eval-file wp-content/plugins/puck-push-pull/tests/e2e/install-boot.php 2>&1 | sed 's/^/  /' | tee "$INSTALL_LOG"
+set -e
+INSTALL_FAILURES=$(sed -n 's/.*INSTALL_SUMMARY failures=//p' "$INSTALL_LOG" | tail -1)
+rm -f "$INSTALL_LOG"
+if [ -z "$INSTALL_FAILURES" ]; then
+	fail "install from Git" "no summary line; the install checks did not finish"
+elif [ "$INSTALL_FAILURES" = "0" ]; then
+	pass "install from Git (theme and plugin, real upgrader)"
+else
+	fail "install from Git" "$INSTALL_FAILURES install check(s) failed"
+fi
+
 #
 # Simultaneous-access barrier.
 #

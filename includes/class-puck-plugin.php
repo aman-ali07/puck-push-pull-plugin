@@ -96,6 +96,20 @@ final class Puck_Plugin {
 	public $push_manager;
 
 	/**
+	 * Per-entity config file service.
+	 *
+	 * @var Puck_Entity_Config
+	 */
+	public $config;
+
+	/**
+	 * Git repository installer.
+	 *
+	 * @var Puck_Entity_Installer
+	 */
+	public $installer;
+
+	/**
 	 * Webhook controller.
 	 *
 	 * @var Puck_Webhook_Controller
@@ -162,6 +176,8 @@ final class Puck_Plugin {
 		$this->deploy_queue       = new Puck_Deploy_Queue( $this->registry, $this->silent_upgrader );
 		$this->update_manager     = new Puck_Update_Manager( $this->registry );
 		$this->push_manager       = new Puck_Push_Manager( $this->registry, $this->scanner );
+		$this->config             = new Puck_Entity_Config( $this->registry );
+		$this->installer          = new Puck_Entity_Installer( $this->registry, $this->config, $this->scanner );
 		$this->webhook_controller = new Puck_Webhook_Controller( $this->registry, $this->deploy_queue );
 		$this->rest_api           = new Puck_Rest_API( $this->registry, $this->push_manager, $this->silent_upgrader, $this->backup_manager, $this->deploy_queue );
 		$this->admin              = new Puck_Admin( $this->registry, $this->push_manager, $this->update_manager );

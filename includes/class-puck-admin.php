@@ -89,6 +89,7 @@ class Puck_Admin {
 		add_action( 'admin_menu', array( $this, 'register_menu' ) );
 		add_action( 'admin_head', array( $this, 'admin_menu_icon_css' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
+		add_action( 'admin_notices', array( $this, 'render_install_notices' ) );
 		add_action( 'wp_dashboard_setup', array( $this, 'register_dashboard_widget' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( PUCK_PLUGIN_FILE ), array( $this, 'action_links' ) );
 	}
@@ -124,6 +125,171 @@ class Puck_Admin {
 			plugins_url( 'assets/images/icon.svg', PUCK_PLUGIN_FILE ),
 			59
 		);
+
+		// Native "add new" entry points. These live under Appearance and Plugins
+		// so the install action is where an operator already looks for it.
+		// The guards keep the class loadable on lightweight admin stubs.
+		if ( function_exists( 'add_theme_page' ) ) {
+			add_theme_page(
+				__( 'Add Theme from Git', 'puck-push-pull' ),
+				__( 'Add Theme from Git', 'puck-push-pull' ),
+				'manage_options',
+				'puck-add-theme',
+				array( $this, 'render_add_theme_page' )
+			);
+		}
+
+		if ( function_exists( 'add_plugins_page' ) ) {
+			add_plugins_page(
+				__( 'Add Plugin from Git', 'puck-push-pull' ),
+				__( 'Add Plugin from Git', 'puck-push-pull' ),
+				'manage_options',
+				'puck-add-plugin',
+				array( $this, 'render_add_plugin_page' )
+			);
+		}
+	}
+
+	/**
+	 * Renders the "Appearance > Themes > Add Theme from Git" screen.
+	 *
+	 * @return void
+	 */
+	public function render_add_theme_page() {
+		$this->render_install_page( 'theme' );
+	}
+
+	/**
+	 * Renders the "Plugins > Add Plugin from Git" screen.
+	 *
+	 * @return void
+	 */
+	public function render_add_plugin_page() {
+		$this->render_install_page( 'plugin' );
+	}
+
+	/**
+	 * Renders the shared install form for both entity types.
+	 *
+	 * @param string $type Entity type ('theme' or 'plugin').
+	 * @return void
+	 */
+	private function render_install_page( $type ) {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Unauthorized access.', 'puck-push-pull' ) );
+		}
+
+		$is_theme = 'theme' === $type;
+		$heading  = $is_theme ? __( 'Add Theme from Git', 'puck-push-pull' ) : __( 'Add Plugin from Git', 'puck-push-pull' );
+		?>
+		<div class="puck-wrap">
+			<div class="puck-card puck-install-card">
+				<header class="puck-card-header">
+					<h1><?php echo esc_html( $heading ); ?></h1>
+					<p class="puck-install-intro">
+						<?php esc_html_e( 'Install a theme or plugin by pasting its repository URL. Direct install supports GitHub, GitLab and Bitbucket — the launch platforms — while the full provider set stays available in the Connect Repository flow.', 'puck-push-pull' ); ?>
+					</p>
+				</header>
+
+				<form id="puck-install-form" data-type="<?php echo esc_attr( $type ); ?>" class="puck-form">
+					<div class="puck-install-grid">
+						<div class="puck-field-group puck-install-field">
+							<label for="puck_install_url"><?php esc_html_e( 'Repository URL', 'puck-push-pull' ); ?> <span class="puck-required">*</span></label>
+							<input type="text" id="puck_install_url" name="url" class="puck-input" placeholder="https://github.com/owner/repo" />
+						</div>
+
+						<div class="puck-field-group puck-install-field">
+							<label for="puck_install_provider"><?php esc_html_e( 'Provider', 'puck-push-pull' ); ?></label>
+							<select id="puck_install_provider" name="provider" class="puck-select">
+								<option value="github"><?php esc_html_e( 'GitHub', 'puck-push-pull' ); ?></option>
+								<option value="gitlab"><?php esc_html_e( 'GitLab', 'puck-push-pull' ); ?></option>
+								<option value="bitbucket"><?php esc_html_e( 'Bitbucket', 'puck-push-pull' ); ?></option>
+							</select>
+						</div>
+
+						<div class="puck-field-group puck-install-field">
+							<label for="puck_install_owner"><?php esc_html_e( 'Repository Owner', 'puck-push-pull' ); ?></label>
+							<input type="text" id="puck_install_owner" name="owner" class="puck-input" />
+						</div>
+
+						<div class="puck-field-group puck-install-field">
+							<label for="puck_install_repo_name"><?php esc_html_e( 'Repository Name', 'puck-push-pull' ); ?></label>
+							<input type="text" id="puck_install_repo_name" name="repo_name" class="puck-input" />
+						</div>
+
+						<div class="puck-field-group puck-install-field">
+							<label for="puck_install_branch"><?php esc_html_e( 'Branch', 'puck-push-pull' ); ?></label>
+							<input type="text" id="puck_install_branch" name="branch" class="puck-input" value="main" />
+						</div>
+
+						<div class="puck-field-group puck-install-field">
+							<label for="puck_install_name"><?php esc_html_e( 'Display Name (optional)', 'puck-push-pull' ); ?></label>
+							<input type="text" id="puck_install_name" name="name" class="puck-input" />
+						</div>
+
+						<div class="puck-field-group puck-install-field">
+							<label for="puck_install_slug"><?php esc_html_e( 'Directory Slug (optional)', 'puck-push-pull' ); ?></label>
+							<input type="text" id="puck_install_slug" name="slug" class="puck-input" />
+						</div>
+
+						<div class="puck-field-group puck-install-field">
+							<label for="puck_install_token"><?php esc_html_e( 'Access Token (optional)', 'puck-push-pull' ); ?></label>
+							<input type="password" id="puck_install_token" name="token" class="puck-input" autocomplete="off" />
+						</div>
+					</div>
+
+					<p class="puck-install-note">
+						<?php esc_html_e( 'Puck writes a puck.json file into the installed entity so it is ready for Git-based updates. You can push that configuration to the repository later with the Push config action.', 'puck-push-pull' ); ?>
+					</p>
+
+					<div class="puck-install-actions">
+						<button type="submit" id="puck-btn-install" class="puck-btn puck-btn-primary puck-btn-lg">
+							<span class="dashicons dashicons-download"></span>
+							<?php echo esc_html( $heading ); ?>
+						</button>
+						<span id="puck-install-status" role="status" aria-live="polite"></span>
+					</div>
+				</form>
+			</div>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Shows a compact add-from-Git hint on the native themes and plugins lists.
+	 *
+	 * @return void
+	 */
+	public function render_install_notices() {
+		global $pagenow;
+
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+		$page   = isset( $pagenow ) && is_string( $pagenow ) ? $pagenow : '';
+		if ( is_object( $screen ) && ! empty( $screen->base ) ) {
+			$page = $screen->base;
+		}
+
+		// $pagenow carries the file name, while WP_Screen::base is the short
+		// screen id ("themes"/"plugins"). Accept both so the notice shows up
+		// whether or not the screen API has been initialised yet.
+		if ( in_array( $page, array( 'themes.php', 'themes' ), true ) ) {
+			$url   = admin_url( 'admin.php?page=puck-add-theme' );
+			$label = __( 'Add Theme from Git', 'puck-push-pull' );
+		} elseif ( in_array( $page, array( 'plugins.php', 'plugins' ), true ) ) {
+			$url   = admin_url( 'admin.php?page=puck-add-plugin' );
+			$label = __( 'Add Plugin from Git', 'puck-push-pull' );
+		} else {
+			return;
+		}
+		?>
+		<div class="notice notice-info is-dismissible puck-install-notice">
+			<p>
+				<span class="dashicons dashicons-download" aria-hidden="true"></span>
+				<?php esc_html_e( 'Install a theme or plugin directly from a Git repository with Puck Sync:', 'puck-push-pull' ); ?>
+				<a href="<?php echo esc_url( $url ); ?>"><?php echo esc_html( $label ); ?></a>
+			</p>
+		</div>
+		<?php
 	}
 
 	/**
@@ -346,7 +512,8 @@ class Puck_Admin {
 	 * @return void
 	 */
 	public function enqueue_assets( $hook ) {
-		if ( ! in_array( $hook, array( 'toplevel_page_' . self::PAGE_SLUG, 'themes.php', 'plugins.php', 'index.php' ), true ) ) {
+		$install_hooks = array( 'appearance_page_puck-add-theme', 'plugins_page_puck-add-plugin' );
+		if ( ! in_array( $hook, array_merge( array( 'toplevel_page_' . self::PAGE_SLUG, 'themes.php', 'plugins.php', 'index.php' ), $install_hooks ), true ) ) {
 			return;
 		}
 
@@ -400,6 +567,44 @@ class Puck_Admin {
 			);
 		}
 
+		// The install screens need the admin controller for their form, but not
+		// the dashboard payload: give them a small, dedicated data object.
+		if ( in_array( $hook, $install_hooks, true ) ) {
+			wp_enqueue_script(
+				'puck-admin-js',
+				plugins_url( 'assets/js/puck-admin.js', PUCK_PLUGIN_FILE ),
+				array( 'jquery' ),
+				PUCK_VERSION,
+				true
+			);
+
+			$provider_labels = array(
+				'github'    => __( 'GitHub', 'puck-push-pull' ),
+				'gitlab'    => __( 'GitLab', 'puck-push-pull' ),
+				'bitbucket' => __( 'Bitbucket', 'puck-push-pull' ),
+			);
+			$providers       = array();
+			foreach ( Puck_Launch_Providers::ids() as $provider_id ) {
+				$providers[ $provider_id ] = isset( $provider_labels[ $provider_id ] ) ? $provider_labels[ $provider_id ] : ucfirst( $provider_id );
+			}
+
+			wp_localize_script(
+				'puck-admin-js',
+				'puckInstallData',
+				array(
+					'restUrl'   => esc_url_raw( rest_url( 'puck/v1/admin' ) ),
+					'nonce'     => wp_create_nonce( 'wp_rest' ),
+					'providers' => $providers,
+					'strings'   => array(
+						'installing' => __( 'Installing from Git...', 'puck-push-pull' ),
+						'success'    => __( 'Installed successfully.', 'puck-push-pull' ),
+						'error'      => __( 'Installation failed.', 'puck-push-pull' ),
+						'pushConfig' => __( 'Puck: update puck.json', 'puck-push-pull' ),
+					),
+				)
+			);
+		}
+
 		// Enqueue native sync overlay card script on themes.php and plugins.php.
 		wp_enqueue_script(
 			'puck-native-sync-js',
@@ -417,15 +622,17 @@ class Puck_Admin {
 				'nonce'       => wp_create_nonce( 'wp_rest' ),
 				'syncedRepos' => $this->get_synced_repositories_data(),
 				'strings'     => array(
-					'syncedWithPuck' => __( 'Synced with Puck Sync', 'puck-push-pull' ),
-					'inSync'         => __( 'In Sync', 'puck-push-pull' ),
-					'updateReady'    => __( 'Update Available', 'puck-push-pull' ),
-					'deployUpdate'   => __( 'Deploy Update', 'puck-push-pull' ),
-					'deployLatest'   => __( 'Deploy Latest', 'puck-push-pull' ),
-					'deploying'      => __( 'Deploying...', 'puck-push-pull' ),
-					'openStudio'     => __( 'Push Studio', 'puck-push-pull' ),
-					'successDeploy'  => __( 'Update deployed successfully!', 'puck-push-pull' ),
-					'errorDeploy'    => __( 'Deployment failed', 'puck-push-pull' ),
+					'syncedWithPuck'   => __( 'Synced with Puck Sync', 'puck-push-pull' ),
+					'inSync'           => __( 'In Sync', 'puck-push-pull' ),
+					'updateReady'      => __( 'Update Available', 'puck-push-pull' ),
+					'deployUpdate'     => __( 'Deploy Update', 'puck-push-pull' ),
+					'deployLatest'     => __( 'Deploy Latest', 'puck-push-pull' ),
+					'deploying'        => __( 'Deploying...', 'puck-push-pull' ),
+					'openStudio'       => __( 'Push Studio', 'puck-push-pull' ),
+					'successDeploy'    => __( 'Update deployed successfully!', 'puck-push-pull' ),
+					'errorDeploy'      => __( 'Deployment failed', 'puck-push-pull' ),
+					'addThemeFromGit'  => __( 'Add Theme from Git', 'puck-push-pull' ),
+					'addPluginFromGit' => __( 'Add Plugin from Git', 'puck-push-pull' ),
 				),
 			)
 		);
@@ -671,6 +878,10 @@ class Puck_Admin {
 											<span class="dashicons dashicons-upload"></span>
 											<?php esc_html_e( 'Push Studio', 'puck-push-pull' ); ?>
 										</a>
+										<button type="button" class="puck-btn puck-btn-subtle puck-btn-sm puck-action-push-config" data-id="<?php echo esc_attr( $repo['id'] ); ?>" data-puck-tooltip="<?php esc_attr_e( 'Write puck.json into this entity and push only that file', 'puck-push-pull' ); ?>" aria-label="<?php esc_attr_e( 'Push config', 'puck-push-pull' ); ?>">
+											<span class="dashicons dashicons-admin-settings"></span>
+											<?php esc_html_e( 'Push config', 'puck-push-pull' ); ?>
+										</button>
 										<div class="puck-repo-card-actions">
 											<button type="button" class="puck-btn puck-btn-subtle puck-btn-sm puck-action-edit"
 												data-id="<?php echo esc_attr( $repo['id'] ); ?>"

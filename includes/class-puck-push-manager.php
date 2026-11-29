@@ -116,13 +116,14 @@ class Puck_Push_Manager {
 	/**
 	 * Executes an outbound commit and push to remote Git provider.
 	 *
-	 * @param string $repo_id Repository ID.
-	 * @param string $message Commit message.
-	 * @param string $branch Target branch (optional, defaults to repo branch).
-	 * @param bool   $force Bypass divergence check.
+	 * @param string $repo_id    Repository ID.
+	 * @param string $message    Commit message.
+	 * @param string $branch     Target branch (optional, defaults to repo branch).
+	 * @param bool   $force      Bypass divergence check.
+	 * @param array  $only_paths Optional paths to limit the push to (e.g. a config file).
 	 * @return array|WP_Error
 	 */
-	public function execute_push( $repo_id, $message, $branch = '', $force = false ) {
+	public function execute_push( $repo_id, $message, $branch = '', $force = false, array $only_paths = array() ) {
 		$repo = $this->registry->get( $repo_id );
 		if ( ! $repo ) {
 			return new WP_Error( 'puck_repo_not_found', 'Repository not found.' );
@@ -139,7 +140,7 @@ class Puck_Push_Manager {
 		}
 
 		try {
-			return $this->push_locked( $repo, $repo_id, $message, $branch, $force );
+			return $this->push_locked( $repo, $repo_id, $message, $branch, $force, $only_paths );
 		} finally {
 			Puck_Operation_Lock::release( $repo_id, $lock );
 		}
@@ -225,14 +226,15 @@ class Puck_Push_Manager {
 	/**
 	 * Runs the push while the target lock is held.
 	 *
-	 * @param array  $repo    Repository record.
-	 * @param string $repo_id Repository ID.
-	 * @param string $message Commit message.
-	 * @param string $branch   Target branch.
-	 * @param bool   $force    Bypass divergence check.
+	 * @param array  $repo       Repository record.
+	 * @param string $repo_id    Repository ID.
+	 * @param string $message    Commit message.
+	 * @param string $branch     Target branch.
+	 * @param bool   $force      Bypass divergence check.
+	 * @param array  $only_paths Optional paths to limit the push to (e.g. a config file).
 	 * @return array|WP_Error
 	 */
-	protected function push_locked( array $repo, $repo_id, $message, $branch, $force ) {
+	protected function push_locked( array $repo, $repo_id, $message, $branch, $force, array $only_paths = array() ) {
 		if ( empty( $branch ) ) {
 			$branch = ! empty( $repo['branch'] ) ? $repo['branch'] : 'main';
 		}
@@ -293,8 +295,10 @@ class Puck_Push_Manager {
 		// Deleting every tracked file is not a routine push: it is what an empty or
 		// unreadable entity looks like. Refuse it rather than emptying the remote
 		// repository, which no automated path can undo. $force covers divergence,
-		// not data loss, so it deliberately does not bypass this.
-		if ( empty( $current_tree ) && ! empty( $baseline_tree ) ) {
+		// not data loss, so it deliberately does not bypass this. A path-filtered
+		// push cannot empty the repository — even with no matches it leaves every
+		// tracked path untouched — so the guard does not apply to it.
+		if ( empty( $only_paths ) && empty( $current_tree ) && ! empty( $baseline_tree ) ) {
 			$error = new WP_Error(
 				'puck_push_would_empty_repository',
 				'Refusing to push: the entity directory contains no files, so the commit would delete every tracked file. Restore the files, or empty the repository at the provider.'
@@ -303,6 +307,27 @@ class Puck_Push_Manager {
 			$this->record_push_failure( $repo, $repo_id, 'Push failed: ' . $error->get_error_message() );
 
 			return $error;
+		}
+
+		// A caller that only wants to push the config file narrows the change set
+		// here, after the delta is known but before any file is read or committed.
+		// Paths are reduced to their basename because the manifest scanner keys
+		// files relative to the entity root and the config file lives there.
+		if ( ! empty( $only_paths ) ) {
+			$allowed = array();
+			foreach ( $only_paths as $path ) {
+				$allowed[] = ltrim( basename( str_replace( '\\', '/', (string) $path ) ), '/' );
+			}
+			$allowed = array_values( array_unique( $allowed ) );
+
+			$delta['added']         = array_values( array_intersect( $delta['added'], $allowed ) );
+			$delta['modified']      = array_values( array_intersect( $delta['modified'], $allowed ) );
+			$delta['deleted']       = array_values( array_intersect( $delta['deleted'], $allowed ) );
+			$delta['total_changes'] = count( $delta['added'] ) + count( $delta['modified'] ) + count( $delta['deleted'] );
+
+			if ( 0 === $delta['total_changes'] ) {
+				return new WP_Error( 'puck_no_changes', 'No config changes to push.' );
+			}
 		}
 
 		if ( 0 === $delta['total_changes'] ) {

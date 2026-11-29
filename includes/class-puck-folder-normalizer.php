@@ -68,6 +68,12 @@ class Puck_Folder_Normalizer {
 	public function normalize_source_folder( $source, $remote_source, $upgrader, $hook_extra = array() ) {
 		global $wp_filesystem;
 
+		// Core hands an extraction failure to this filter as a WP_Error. It is
+		// the upgrader's error to report, not a path to rename.
+		if ( is_wp_error( $source ) ) {
+			return $source;
+		}
+
 		$target_slug = $this->resolve_target_slug( $hook_extra );
 		if ( empty( $target_slug ) ) {
 			return $source; // Not an entity managed by Puck Push & Pull.

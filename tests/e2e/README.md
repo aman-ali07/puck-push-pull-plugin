@@ -67,6 +67,33 @@ Packages are served over HTTP from the site's uploads directory via the
 not work: `download_url()` uses `wp_safe_remote_get()`, which rejects unsafe
 URLs.
 
+## The install-from-Git path
+
+`run.sh` also drives `Puck_Entity_Installer::install()` through **real** WordPress
+upgraders (`install-boot.php`). It proves the release's two new install options
+work end to end for both entity types:
+
+1. a theme installs from a provider-style archive (`repo-main-<sha>/style.css`
+   plus `index.php`), lands at the requested slug, gets a credential-free
+   `puck.json`, a registry record, a `.gitcommit` stamp and a manifest baseline;
+2. the same holds for a plugin;
+3. the archive was requested by the commit SHA that was read, not by the branch;
+4. a scoped `Authorization` header reached the private-repo download;
+5. a theme package missing `index.php` is refused by WordPress *before* the
+   post-install stage, and the installer reports the real reason (`Template is
+   missing`) rather than a generic failure, leaving no directory behind.
+
+A fake GitHub driver is injected into the container's provider registry and the
+packages are served over HTTP from the site's uploads directory, so no token or
+external provider is involved. The green line to look for is
+`INSTALL_SUMMARY failures=0`. This proves the WordPress integration; it is **not**
+a live-provider install — see "What it does not prove" below.
+
+The first runs of this lane found two real defects that are now fixed and
+regression-tested: the source-normalization filter crashed on a `WP_Error`
+extracted-package failure, and `Theme_Upgrader::install()` returns `NULL` when
+core rejects a package early, hiding its `WP_Error`.
+
 ## The declared floors: WordPress 6.0 on PHP 7.4
 
 The main stack proves behaviour on PHP 8.2 against current WordPress. It says
@@ -130,9 +157,10 @@ MariaDB cannot both win.
   Azure DevOps and AWS CodeCommit need accounts this harness does not have, and
   no driver has been exercised for the *deploy* half of sync against a live
   remote.
-- **A real theme or plugin installation from a provider.** The deploy section
-  drives the real `Plugin_Upgrader` with locally built fixture packages; it does
-  not download a package from a live provider.
+- **A real theme or plugin installation from a live provider.** The deploy and
+  install sections drive the real upgraders with locally built fixture packages;
+  neither downloads a package from a live provider. The install lane injects a
+  fake driver and serves those packages over HTTP from uploads.
 - **A provider-delivered webhook.** Signature verification is unit-tested per
   driver and exercised with a real HMAC by the live harness, but no delivery is
   replayed from the provider itself.

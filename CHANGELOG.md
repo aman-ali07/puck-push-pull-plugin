@@ -6,6 +6,53 @@ All notable changes to **Puck Push & Pull** are documented here. This plugin fol
 
 ---
 
+## [Unreleased] — 2026-11-29
+
+Launch-focused feature pass. No version constant or schema change. GitHub, GitLab
+and Bitbucket are the platforms this release starts with.
+
+### Added
+
+- **Install a theme or plugin from a Git repository.** `Appearance → Add Theme
+  from Git` and `Plugins → Add Plugin from Git` accept a hosted repository URL or
+  explicit provider/owner/repository fields. The archive is pinned to the commit
+  that was read, validated with `Puck_Archive_Sanitizer`, and installed through
+  the native `Theme_Upgrader` / `Plugin_Upgrader`. The target slug is normalised
+  from the provider's commit-stamped folder; an existing target is never
+  overwritten. On success the repository is registered with encrypted
+  credentials, both automations off, all revision fields seeded and a fresh
+  manifest baseline (TASK-86, TASK-88, TASK-89).
+- **Per-entity config files.** Every tracked theme/plugin gets a credential-free
+  `puck.json`. `POST /puck/v1/admin/push-config` rewrites it from the registry
+  and commits only that path through the normal divergence-guarded push path,
+  with 409 on divergence. `puck.json` is force-included in the manifest even
+  when an entity's `.gitignore` says `*.json` (TASK-87).
+- **`docs/PRODUCTION_READINESS.md`** — the "Gravitas" audit: executed gates,
+  launch-platform matrix, threat model, findings closed, residual risks and
+  owner blockers (TASK-90).
+- **Real-WordPress install lane** (`tests/e2e/install-boot.php`) covering both
+  entity types through the native upgraders (fixture driver, no credentials).
+
+### Fixed
+
+- The `upgrader_source_selection` filters no longer crash when WordPress passes
+  a `WP_Error` for a failed extraction; the error is forwarded unchanged.
+- A package rejected before the post-install stage made `Theme_Upgrader::install()`
+  return `NULL` and hid the real reason. The installer now reports WordPress's
+  own error and its stripped `error_data` (for example "Template is missing"),
+  and leaves no half-installed directory.
+- Documentation that contradicted the code (REST route counts, webhook
+  idempotency, operation locks, provider contract tests, threat table, test
+  totals) has been reconciled (TASK-91).
+
+### Verified
+
+`php tools/lint.php` 93 files · PHPUnit 306 tests / 1142 assertions · PHPCS 0/0 ·
+PHPStan level 5 ok · release gate 18/0 · `bash tests/e2e/run.sh` →
+`8 passed, 0 failed`, including `INSTALL_SUMMARY failures=0`.
+
+---
+
 ## [Unreleased] — 2026-11-26
 
 Production-readiness hardening pass. No version constant or schema change; every

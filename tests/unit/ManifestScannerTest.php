@@ -101,6 +101,24 @@ final class ManifestScannerTest extends TestCase {
 	}
 
 	/**
+	 * A tracked entity's own ignore rules must not suppress its sync config,
+	 * otherwise config pushes can never see a change.
+	 */
+	public function test_config_file_is_never_ignored(): void {
+		$scanner = new \Puck_Manifest_Scanner();
+
+		$this->assertFalse( $scanner->is_ignored( 'puck.json', array( 'puck.json' ) ) );
+		$this->assertFalse( $scanner->is_ignored( 'puck.json', array( '*.json', 'puck*' ) ) );
+
+		file_put_contents( trailingslashit( $this->tmp_dir ) . 'puck.json', '{}' );
+		file_put_contents( trailingslashit( $this->tmp_dir ) . '.gitignore', "*.json\n" );
+
+		$tree = ( new \Puck_Manifest_Scanner() )->scan_directory( $this->tmp_dir );
+
+		$this->assertArrayHasKey( 'puck.json', $tree );
+	}
+
+	/**
 	 * A WordPress plugin that ships Composer dependencies needs `vendor/` in the
 	 * remote repository. Omitting it produces a repository that cannot be
 	 * deployed: the deployed plugin fatals on the missing autoloader.

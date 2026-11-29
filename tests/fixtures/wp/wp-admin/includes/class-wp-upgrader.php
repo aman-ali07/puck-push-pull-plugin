@@ -54,6 +54,25 @@ if ( ! class_exists( 'Theme_Upgrader' ) ) {
 				? $GLOBALS['puck_test_upgrade_result']
 				: true;
 		}
+
+		/**
+		 * Records an install request and returns the scripted result.
+		 *
+		 * @param string $package Package path handed to the upgrader.
+		 * @param array  $args    Install arguments.
+		 * @return true|WP_Error
+		 */
+		public function install( $package, $args = array() ) {
+			$GLOBALS['puck_test_install_calls'][] = array(
+				'type'    => 'theme',
+				'package' => $package,
+				'args'    => $args,
+			);
+
+			return array_key_exists( 'puck_test_install_result', $GLOBALS )
+				? $GLOBALS['puck_test_install_result']
+				: true;
+		}
 	}
 }
 
@@ -86,6 +105,25 @@ if ( ! class_exists( 'Plugin_Upgrader' ) ) {
 		public function upgrade( $plugin ) {
 			return array_key_exists( 'puck_test_upgrade_result', $GLOBALS )
 				? $GLOBALS['puck_test_upgrade_result']
+				: true;
+		}
+
+		/**
+		 * Records an install request and returns the scripted result.
+		 *
+		 * @param string $package Package path handed to the upgrader.
+		 * @param array  $args    Install arguments.
+		 * @return true|WP_Error
+		 */
+		public function install( $package, $args = array() ) {
+			$GLOBALS['puck_test_install_calls'][] = array(
+				'type'    => 'plugin',
+				'package' => $package,
+				'args'    => $args,
+			);
+
+			return array_key_exists( 'puck_test_install_result', $GLOBALS )
+				? $GLOBALS['puck_test_install_result']
 				: true;
 		}
 	}
