@@ -151,16 +151,47 @@ final class AdminInstallPagesTest extends TestCase {
 
 		$this->assertStringContainsString( 'id="puck-install-form"', $html );
 		$this->assertStringContainsString( 'data-type="' . $type . '"', $html );
-		$this->assertStringContainsString( 'id="puck_install_url"', $html );
+		$this->assertStringContainsString( 'type="url" id="puck_install_url" name="url"', $html );
+		$this->assertStringContainsString( 'required spellcheck="false" autocomplete="url"', $html );
+		$this->assertStringContainsString( 'aria-describedby="puck_install_url_hint puck_install_url_error"', $html );
+		$this->assertStringContainsString( 'id="puck_install_url_hint" class="puck-install-hint"', $html );
+		$this->assertStringContainsString( 'id="puck_install_detect" class="puck-install-detect" aria-live="polite"', $html );
+		$this->assertStringContainsString( 'id="puck_install_url_error" class="puck-install-error-text" role="alert" hidden', $html );
+		$this->assertStringContainsString( 'id="puck_install_advanced_toggle" class="puck-install-advanced-toggle" aria-expanded="false" aria-controls="puck-install-advanced"', $html );
+		$this->assertStringContainsString( 'id="puck-install-advanced" class="puck-install-advanced" hidden', $html );
 		$this->assertStringContainsString( 'id="puck_install_provider"', $html );
 		$this->assertStringContainsString( 'GitHub', $html );
 		$this->assertStringContainsString( 'GitLab', $html );
 		$this->assertStringContainsString( 'Bitbucket', $html );
 		$this->assertStringContainsString( 'puck.json', $html );
+		$this->assertStringContainsString( 'Already installed? Connect an existing theme or plugin', $html );
 		$this->assertStringContainsString( 'id="puck-btn-install"', $html );
+		$this->assertStringContainsString( 'class="puck-spinner" aria-hidden="true"', $html );
+		$this->assertStringContainsString( 'id="puck-install-error" class="puck-install-error-summary" role="alert" hidden', $html );
 		$this->assertStringContainsString( 'type="password"', $html );
 		$this->assertStringContainsString( 'autocomplete="off"', $html );
 		$this->assertStringNotContainsString( 'value="ghp_', $html );
+	}
+
+	/**
+	 * The provider must never default to GitHub: an empty first option keeps
+	 * the installer's URL parsing authoritative.
+	 *
+	 * @dataProvider install_page_provider
+	 * @param string $callback Render method under test.
+	 * @param string $type     Expected form entity type.
+	 */
+	public function test_install_provider_select_starts_with_one_blank_option( string $callback, string $type ): void {
+		ob_start();
+		$this->admin()->$callback();
+		$html = (string) ob_get_clean();
+
+		$this->assertSame( 1, preg_match( '/<select id="puck_install_provider"[^>]*>(.*?)<\/select>/s', $html, $matches ) );
+		preg_match_all( '/<option value="([^"]*)"/', $matches[1], $options );
+
+		$this->assertSame( array( '', 'github', 'gitlab', 'bitbucket' ), $options[1] );
+		$this->assertSame( 1, count( array_keys( $options[1], '', true ) ) );
+		$this->assertStringContainsString( 'Detect from URL', $matches[1] );
 	}
 
 	/**
@@ -187,6 +218,7 @@ final class AdminInstallPagesTest extends TestCase {
 		$data = $this->localized['puckInstallData'];
 		$this->assertSame( 'https://example.test/wp-json/puck/v1/admin', $data['restUrl'] );
 		$this->assertSame( 'rest-nonce', $data['nonce'] );
+		$this->assertSame( 'admin.php?page=puck-push-pull', $data['overviewUrl'] );
 		$this->assertSame(
 			array(
 				'github'    => 'GitHub',
@@ -195,7 +227,15 @@ final class AdminInstallPagesTest extends TestCase {
 			),
 			$data['providers']
 		);
-		foreach ( array( 'installing', 'success', 'error', 'pushConfig' ) as $key ) {
+		foreach (
+			array(
+				'installing', 'success', 'error', 'pushConfig',
+				'enterUrl', 'unsupportedHost', 'readingInstalling', 'detected',
+				'installedTheme', 'installedPlugin', 'activateTheme', 'activatePlugin',
+				'viewOverview', 'targetExistsHint', 'connectionFailedHint',
+				'pushConfigProgress', 'checkingChanges', 'noChanges',
+			) as $key
+		) {
 			$this->assertArrayHasKey( $key, $data['strings'] );
 		}
 	}

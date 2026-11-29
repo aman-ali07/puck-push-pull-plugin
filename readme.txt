@@ -42,10 +42,21 @@ Puck Push & Pull connects a WordPress theme or plugin to a Git repository. Push 
 
 == Installation ==
 
-1. Upload the plugin directory to `/wp-content/plugins/`, or install the ZIP through **Plugins &rarr; Add New &rarr; Upload Plugin**.
-2. Activate the plugin through the **Plugins** menu.
-3. Open **Puck Push & Pull &rarr; Repositories** and add a repository: pick the provider, enter the owner/repository, branch, and access token.
-4. Choose how the entity syncs. The same screen shows the detected drift against the stored manifest before you push or deploy.
+The same release ZIP can be installed three ways:
+
+1. **Core upload (safest).** Download the release ZIP, then use **Plugins &rarr; Add New &rarr; Upload Plugin**, choose the ZIP, click **Install Now** and **Activate Plugin**. WordPress core handles the install; no extra code runs on the server and nothing is left behind.
+2. **WP-CLI (shell access required).** Run `wp plugin install '<canonical release zip URL>' --activate`.
+3. **One-shot "paste a URL" installer (no shell).** WordPress core has no install-from-URL screen, so this path needs one file placed by hand: copy `installer/puck-install-from-url.php` to `wp-content/mu-plugins/puck-install-from-url.php`, open **Plugins &rarr; Install Puck from URL**, paste the release ZIP URL and click **Install**. It is a one-shot bootstrap, not a normal plugin, and removes itself on success — delete the file manually if it cannot unlink itself. It accepts only HTTPS ZIP URLs from github.com, codeload.github.com, objects.githubusercontent.com, githubusercontent.com, gitlab.com and bitbucket.org; every other host is rejected. See `SECURITY.md` for the threat model and residual risks.
+
+When a release is published, the distributable is a GitHub release asset. The URL pattern for this repository is `https://github.com/aman-ali07/Puck-Push-Pull/releases/download/v1.1.1/puck-push-pull-1.1.1.zip` (replace the version as needed). **No release asset has been published yet** — use the real URL from the repository's Releases page once one exists instead of assuming the pattern is a live link.
+
+From a local checkout you can still install with `wp plugin install puck-push-pull.zip --activate`, or upload the plugin directory to `/wp-content/plugins/`.
+
+After installation:
+
+1. Activate the plugin through the **Plugins** menu if the chosen path did not already.
+2. Open **Puck Sync &rarr; Tracked Repositories** and add a repository: pick the provider, enter the owner/repository, branch, and access token.
+3. Choose how the entity syncs. The same screen shows the detected drift against the stored manifest before you push or deploy.
 
 == Frequently Asked Questions ==
 

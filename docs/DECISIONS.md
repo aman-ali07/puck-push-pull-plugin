@@ -354,6 +354,68 @@ pushing 150 files and reading back a file from the first *and* last commit.
 
 ---
 
+## ADR-23 — Hosted-only allowlist for paste-a-URL installs
+
+**Status:** Accepted
+**Context:** Both the one-shot bootstrap and the in-plugin install-by-URL shortcut fetch a
+package from a URL the operator pastes. A privileged server-side fetch is an SSRF primitive:
+without a boundary, a logged-in administrator (or a CSRF that reaches the handler) could make
+the server request internal services. The plugin already treats hosted GitHub/GitLab/Bitbucket
+as the install-by-URL launch platforms (ADR-12 era), with self-hosted instances configured
+through the explicit repository form.
+**Decision:** The one-shot bootstrap accepts only HTTPS URLs whose host is exactly one of
+`github.com`, `codeload.github.com`, `objects.githubusercontent.com`, `githubusercontent.com`,
+`gitlab.com`, or `bitbucket.org`. Every other host — including internal, loopback and
+self-hosted addresses — is rejected before any request is made. Installs the plugin performs
+*after* activation keep their separate hosted-domain restriction (`Puck_Launch_Providers`).
+**Rationale:** The common case is pasting a release URL from a hosted forge; an explicit,
+small allowlist covers it without turning the handler into a general-purpose fetcher. The
+manual repository form remains the deliberate path for self-hosted instances.
+**Consequences:**
+- A release asset served from a CDN on a host outside the list breaks the one-shot path until
+  that host is reviewed and added — a visible failure, not a silent fallback.
+- A compromised allowlisted host is still trusted; HTTPS and the identity check are the only
+  remaining controls, so this is containment of SSRF, not authenticity (SECURITY.md §10).
+- Revisit condition: add a host only when a supported provider adopts it as an official asset
+  host, after checking it cannot resolve to operator-controlled internal addresses. If
+  self-hosted URL installs are ever requested, design a separate authenticated flow rather
+  than widening this allowlist.
+**Observed in:** `installer/puck-install-from-url.php`, `SECURITY.md` §7/§10,
+`DEPLOYMENT.md` §2, `ARCHITECTURE.md` §3.7.
+
+---
+
+## ADR-24 — One-shot mu-plugins bootstrap instead of a web-root helper script
+
+**Status:** Accepted
+**Context:** WordPress core has no "install from URL" UI, so the literal paste-a-URL experience
+needs code running on the server *before* Puck is installed. The plugin cannot ship that code
+inside itself: Puck is the package being installed. A helper dropped into the web root would
+be publicly reachable by URL, easy to forget, and would have no reliable way to stop running.
+**Decision:** Ship a single standalone file intended to be copied once to
+`wp-content/mu-plugins/puck-install-from-url.php`. WordPress loads mu-plugins automatically,
+so the file needs no activation step. It registers one admin-only page, installs Puck through
+core `Plugin_Upgrader`, records `puck_bootstrap_complete` (suppressing the page) and attempts
+to unlink itself. The hooks stay registered until the file is gone; when unlink fails it tells
+the operator to delete the file.
+**Rationale:** `mu-plugins/` gives reliable, one-time execution without a plugin activation
+screen or a public URL of its own, and self-removal keeps the privileged surface short-lived.
+**Consequences:**
+- The operator must place one file by hand (FTP/file manager). That friction is unavoidable:
+  it is the price of a paste-a-URL screen that core does not provide, and it is why the path is
+  presented as a convenience, not the safest default (DEPLOYMENT.md §2).
+- If the web-server user cannot write to `mu-plugins/`, the self-unlink fails and a privileged
+  installer remains until deleted manually — an accepted residual risk, not a hidden failure
+  (KNOWN_ISSUES.md, SECURITY.md §10).
+- Because mu-plugins load network-wide, the file is visible on every site of a multisite
+  install; the operator must check the target site and clean up everywhere.
+- Revisit condition: if WordPress core gains a first-class install-from-URL capability, or the
+  plugin is distributed through wordpress.org, remove the bootstrap in favour of that channel.
+**Observed in:** `installer/puck-install-from-url.php`, `DEPLOYMENT.md` §2,
+`SECURITY.md` §10, `ARCHITECTURE.md` §1/§3.7.
+
+---
+
 ## How to write a new ADR
 
 1. Pick the next sequential ID (ADR-13+).

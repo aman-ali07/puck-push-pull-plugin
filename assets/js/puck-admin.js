@@ -43,6 +43,82 @@
 		return {};
 	};
 
+	/**
+	 * Hosts that direct install understands, mapped to their display label.
+	 *
+	 * @type {Object}
+	 */
+	var urlProviders = {
+		'github.com': 'GitHub',
+		'gitlab.com': 'GitLab',
+		'bitbucket.org': 'Bitbucket'
+	};
+
+	/**
+	 * Replaces numbered WordPress-style placeholders with escaped values.
+	 *
+	 * @param {string} template Template containing %1$s, %2$s, ... tokens.
+	 * @param {...string} values Values substituted in placeholder order.
+	 * @return {string} Formatted, HTML-safe string.
+	 */
+	var formatString = function(template) {
+		var values = Array.prototype.slice.call(arguments, 1);
+		return String(template || '').replace(/%(\d+)\$s/g, function(match, index) {
+			return escapeHtml(values[parseInt(index, 10) - 1]);
+		});
+	};
+
+	/**
+	 * Reads provider host, owner and repository name from a pasted URL.
+	 *
+	 * Informational only: the installer parses the URL again and is
+	 * authoritative. Empty parts are left for the server to derive.
+	 *
+	 * @param {string} value Raw URL input.
+	 * @return {Object|null} Parsed parts, or null when no host can be read.
+	 */
+	var parseRepoUrl = function(value) {
+		var raw = $.trim(value || '');
+		if (!raw) {
+			return null;
+		}
+
+		var withoutScheme = raw.replace(/^https?:\/\//i, '').replace(/^git@/i, '');
+		var at = withoutScheme.indexOf('@');
+		if (at !== -1) {
+			withoutScheme = withoutScheme.substring(at + 1);
+		}
+
+		var host = withoutScheme.split(/[/?#]/)[0].toLowerCase();
+		if (host.indexOf(':') !== -1) {
+			host = host.split(':')[0];
+		}
+		if (!host) {
+			return null;
+		}
+
+		var pathMatch = withoutScheme.match(/^[^\/?#]*\/([^\?#]*)/);
+		var parts = (pathMatch ? pathMatch[1] : '')
+			.replace(/\.git$/i, '')
+			.replace(/\/+$/, '')
+			.split('/')
+			.filter(function(part) {
+				return !!part;
+			});
+
+		var repo = parts.length ? parts[parts.length - 1] : '';
+		var owner = parts.length > 1 ? parts.slice(0, -1).join('/') : '';
+
+		return { host: host, owner: owner, repo: repo };
+	};
+
+	/**
+	 * Element that opened the repository dialog; focus returns here on close.
+	 *
+	 * @type {Element|null}
+	 */
+	var modalOpener = null;
+
 	var PuckApp = {
 		init: function() {
 			this.bindEvents();
@@ -106,7 +182,7 @@
 			// Open Add Modal
 			$('#puck-btn-open-add-modal, #puck-btn-empty-add').on('click', function(e) {
 				e.preventDefault();
-				self.openRepoModal();
+				self.openRepoModal(this);
 			});
 
 			// Open Edit Modal
@@ -118,7 +194,14 @@
 			// Close Modal
 			$('.puck-modal-close, .puck-modal-backdrop').on('click', function(e) {
 				if ($(e.target).hasClass('puck-modal-backdrop') || $(e.target).hasClass('puck-modal-close')) {
-					$('#puck-repo-modal').fadeOut(150);
+					self.closeRepoModal();
+				}
+			});
+
+			// Escape closes the dialog and returns focus to its opener.
+			$(document).on('keydown', function(e) {
+				if ('Escape' === e.key && $('#puck-repo-modal').is(':visible')) {
+					self.closeRepoModal();
 				}
 			});
 
@@ -251,6 +334,28 @@
 				});
 			});
 
+			// Live detection is informational; the server parses the URL again.
+			$('#puck_install_url').on('input change', function() {
+				var strings = puckConfig().strings || {};
+				var parsed  = parseRepoUrl($(this).val());
+				var $detect = $('#puck_install_detect');
+
+				$('#puck_install_url_error').empty().prop('hidden', true);
+				if (parsed && urlProviders[parsed.host] && parsed.repo) {
+					$detect.html(formatString(strings.detected, urlProviders[parsed.host], parsed.owner, parsed.repo)).prop('hidden', false);
+				} else {
+					$detect.empty().prop('hidden', true);
+				}
+			});
+
+			// Advanced details are hidden by default and omitted from the request.
+			$('#puck_install_advanced_toggle').on('click', function() {
+				var $toggle  = $(this);
+				var expanded = 'true' === $toggle.attr('aria-expanded');
+				$toggle.attr('aria-expanded', expanded ? 'false' : 'true');
+				$('#puck-install-advanced').prop('hidden', expanded);
+			});
+
 			// Install from Git on the native "add new" screens.
 			$('#puck-install-form').on('submit', function(e) {
 				e.preventDefault();
@@ -264,14 +369,45 @@
 			});
 		},
 
-		openRepoModal: function() {
+		openRepoModal: function(opener) {
 			$('#puck-repo-form')[0].reset();
 			$('#puck_edit_id').val('');
 			$('#puck-test-result').hide().empty();
 			$('#puck_file_group').show(); // Default to plugin file group visible
-			$('#puck-modal-title').text('Connect Git Repository');
+			$('#puck-modal-title').text(puckData.strings.connectRepository);
 			this.updateProviderFields();
+			this.showRepoModal(opener);
+		},
+
+		/**
+		 * Shows the dialog and moves focus into it, remembering the opener.
+		 *
+		 * @param {Element} opener Element to return focus to on close.
+		 * @return {void}
+		 */
+		showRepoModal: function(opener) {
+			modalOpener = opener || document.activeElement;
 			$('#puck-repo-modal').fadeIn(150);
+			var $window = $('#puck-repo-modal .puck-modal-window');
+			var $first  = $window.find('select, input:not([type="hidden"]), button').first();
+			if ($first.length) {
+				$first.trigger('focus');
+			} else {
+				$window.trigger('focus');
+			}
+		},
+
+		/**
+		 * Hides the dialog and returns focus to the element that opened it.
+		 *
+		 * @return {void}
+		 */
+		closeRepoModal: function() {
+			$('#puck-repo-modal').fadeOut(150);
+			if (modalOpener && modalOpener.focus) {
+				modalOpener.focus();
+			}
+			modalOpener = null;
 		},
 
 		editRepository: function(btn) {
@@ -294,9 +430,9 @@
 			$('#puck_meta_region').val(data.region || '');
 			$('#puck_meta_sns_topic_arn').val(data.snsTopicArn || '');
 			$('#puck-test-result').hide().empty();
-			$('#puck-modal-title').text(puckData.strings.editRepository || 'Configure Repository');
+			$('#puck-modal-title').text(puckData.strings.editRepository);
 			this.updateProviderFields();
-			$('#puck-repo-modal').fadeIn(150);
+			this.showRepoModal(btn[0]);
 		},
 
 		/**
@@ -562,7 +698,8 @@
 
 		loadDiff: function(id) {
 			var container = $('#puck-diff-container');
-			container.html('<div class="puck-loading-spinner"><span class="dashicons dashicons-update spin"></span> Computing differential SHA-256 tree...</div>');
+			var strings   = puckConfig().strings || {};
+			container.html('<div class="puck-loading-spinner"><span class="dashicons dashicons-update spin" aria-hidden="true"></span> ' + escapeHtml(strings.checkingChanges) + '</div>');
 
 			$.ajax({
 				url: puckData.restUrl + '/diff/' + id,
@@ -572,7 +709,7 @@
 				},
 				success: function(delta) {
 					if (delta.total_changes === 0) {
-						container.html('<div class="puck-diff-box"><p style="margin:0;color:#059669;font-weight:600;">&#10003; Local filesystem matches remote baseline manifest perfectly. No pending file modifications.</p></div>');
+						container.html('<div class="puck-diff-box"><p style="margin:0;color:#059669;font-weight:600;">&#10003; ' + escapeHtml(strings.noChanges) + '</p></div>');
 						$('#puck-btn-submit-push').prop('disabled', true);
 						return;
 					}
@@ -652,15 +789,38 @@
 		 * @return {void}
 		 */
 		installFromGit: function($form) {
-			var cfg    = puckConfig();
-			var btn    = $('#puck-btn-install');
-			var status = $('#puck-install-status');
-			var strings = cfg.strings || {};
+			var cfg      = puckConfig();
+			var strings  = cfg.strings || {};
+			var btn      = $('#puck-btn-install');
+			var status   = $('#puck-install-status');
+			var $url     = $('#puck_install_url');
+			var $urlErr  = $('#puck_install_url_error');
+			var $summary = $('#puck-install-error');
+			var url      = $.trim($url.val() || '');
 
-			var payload = {
-				type: $form.data('type'),
-				url: $.trim($('#puck_install_url').val() || ''),
-				provider: $('#puck_install_provider').val(),
+			$summary.empty().prop('hidden', true);
+
+			// Shallow validation only; the installer remains authoritative.
+			if (!url) {
+				$urlErr.text(strings.enterUrl).prop('hidden', false);
+				$url.trigger('focus');
+				return;
+			}
+
+			var parsed = parseRepoUrl(url);
+			if (!parsed || !urlProviders[parsed.host]) {
+				$urlErr.text(strings.unsupportedHost).prop('hidden', false);
+				$url.trigger('focus');
+				return;
+			}
+			$urlErr.empty().prop('hidden', true);
+
+			// Only non-empty values are sent. An empty provider (and every
+			// other empty advanced field) lets the installer derive it from
+			// the URL instead of overriding it with a default.
+			var payload  = { type: $form.data('type'), url: url };
+			var advanced = {
+				provider: $('#puck_install_provider').val() || '',
 				owner: $.trim($('#puck_install_owner').val() || ''),
 				repo_name: $.trim($('#puck_install_repo_name').val() || ''),
 				branch: $.trim($('#puck_install_branch').val() || ''),
@@ -668,11 +828,19 @@
 				slug: $.trim($('#puck_install_slug').val() || ''),
 				token: $.trim($('#puck_install_token').val() || '')
 			};
+			$.each(advanced, function(key, value) {
+				if ('' !== value) {
+					payload[key] = value;
+				}
+			});
 
-			btn.prop('disabled', true);
+			var succeeded = false;
+
+			btn.prop('disabled', true).addClass('is-busy');
+			$form.prop('aria-busy', 'true');
 			status.removeClass('puck-install-error puck-install-success')
 				.addClass('puck-install-progress')
-				.text(strings.installing || 'Installing from Git...');
+				.text(strings.readingInstalling);
 
 			$.ajax({
 				url: cfg.restUrl + '/install',
@@ -683,25 +851,69 @@
 				contentType: 'application/json',
 				data: JSON.stringify(payload),
 				success: function(res) {
-					var message = (res && res.message) ? res.message : (strings.success || 'Installed successfully.');
+					succeeded = true;
+					var isTheme = 'theme' === $form.data('type');
+					var slug    = (res && res.slug) ? res.slug : '';
+					var message = isTheme ? strings.installedTheme : strings.installedPlugin;
+
 					status.removeClass('puck-install-progress').addClass('puck-install-success');
-					status.html('<span class="dashicons dashicons-yes"></span> ' + escapeHtml(message));
+					status.html(formatString(message, slug));
 
 					if (res && res.repo_id) {
-						var overview = 'admin.php?page=puck-push-pull&tab=overview';
+						var activateUrl   = isTheme ? 'themes.php' : 'plugins.php';
+						var activateLabel = isTheme ? strings.activateTheme : strings.activatePlugin;
 						status.append(document.createTextNode(' '));
-						status.append($('<a>').attr('href', overview).text(strings.viewOverview || 'View in overview'));
-						status.append(document.createTextNode(' — ' + escapeHtml(res.repo_id)));
+						status.append($('<a>').attr('href', activateUrl).text(activateLabel));
+						status.append(document.createTextNode(' | '));
+						status.append($('<a>').attr('href', cfg.overviewUrl || 'admin.php?page=puck-push-pull').text(strings.viewOverview));
 					}
+
+					// One install per page load: a retry would target a folder
+					// that now exists.
+					$form.find(':input').prop('disabled', true);
 				},
 				error: function(xhr) {
-					var msg = (xhr.responseJSON && (xhr.responseJSON.error || xhr.responseJSON.message))
-						? (xhr.responseJSON.error || xhr.responseJSON.message)
-						: (strings.error || 'Installation failed.');
-					status.removeClass('puck-install-progress').addClass('puck-install-error').text(msg);
+					var body = xhr.responseJSON || {};
+					var msg  = body.error || body.message || strings.error;
+					var code = String(body.code || (body.data && body.data.code)
+						|| ('string' === typeof body.data ? body.data : '') || '');
+
+					if (!code) {
+						var lower = String(msg).toLowerCase();
+						if (lower.indexOf('already exists') !== -1) {
+							code = 'puck_install_target_exists';
+						} else if (lower.indexOf('could not connect') !== -1 || lower.indexOf('connection') !== -1 || lower.indexOf('unreachable') !== -1) {
+							code = 'puck_install_connection_failed';
+						}
+					}
+
+					var hint  = '';
+					var field = '';
+					if (code.indexOf('target_exists') !== -1) {
+						hint  = strings.targetExistsHint;
+						field = '#puck_install_slug';
+					} else if (code.indexOf('connection_failed') !== -1) {
+						hint  = strings.connectionFailedHint;
+						field = '#puck_install_token';
+					}
+
+					status.removeClass('puck-install-progress').addClass('puck-install-error').text(strings.error);
+					$summary.html(escapeHtml(hint ? msg + ' ' + hint : msg)).prop('hidden', false);
+
+					if (field) {
+						$('#puck_install_advanced_toggle').attr('aria-expanded', 'true');
+						$('#puck-install-advanced').prop('hidden', false);
+						$(field).trigger('focus');
+					} else {
+						$url.trigger('focus');
+					}
 				},
 				complete: function() {
-					btn.prop('disabled', false);
+					btn.removeClass('is-busy');
+					$form.prop('aria-busy', 'false');
+					if (!succeeded) {
+						btn.prop('disabled', false);
+					}
 				}
 			});
 		},
@@ -721,7 +933,7 @@
 				return;
 			}
 
-			$btn.prop('disabled', true).text(strings.installing || 'Updating...');
+			$btn.prop('disabled', true).text(strings.pushConfigProgress);
 
 			$.ajax({
 				url: cfg.restUrl + '/push-config',
@@ -753,8 +965,10 @@
 		},
 
 		/**
-		 * Shows a short-lived notice, reusing an existing notice element when
-		 * the screen provides one.
+		 * Shows a notice, reusing the screen's notice element when present.
+		 *
+		 * The fallback notice is persistent: push-config feedback is a result
+		 * the operator may need to read after the request has finished.
 		 *
 		 * @param {string}  message Server message (escaped here).
 		 * @param {boolean} success Whether the request succeeded.
@@ -763,17 +977,17 @@
 		notify: function(message, success) {
 			var html = '<div class="puck-badge ' + (success ? 'puck-badge-emerald' : 'puck-badge-amber') + '">'
 				+ escapeHtml(message) + '</div>';
+			var role = success ? 'status' : 'alert';
 			var $notice = $('#puck-notice');
 			if ($notice.length) {
-				$notice.html(html).show();
+				$notice.attr('role', role).html(html).show();
 				return;
 			}
 
-			var $temporary = $('<div class="notice is-dismissible puck-inline-notice"></div>').html(html);
-			$('.puck-wrap').first().prepend($temporary);
-			window.setTimeout(function() {
-				$temporary.remove();
-			}, 5000);
+			var $persistent = $('<div class="notice is-dismissible puck-inline-notice"></div>')
+				.attr('role', role)
+				.html(html);
+			$('.puck-wrap').first().prepend($persistent);
 		}
 	};
 

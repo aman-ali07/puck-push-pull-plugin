@@ -4,6 +4,7 @@
 
 	<file>includes</file>
 	<file>providers</file>
+	<file>installer</file>
 	<file>puck-push-pull.php</file>
 	<file>uninstall.php</file>
 

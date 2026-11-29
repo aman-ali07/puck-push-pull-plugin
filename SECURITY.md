@@ -18,7 +18,9 @@ otherwise. Reports are read by the maintainer only.
 **Scope that matters most here:** webhook signature verification (a forged delivery should
 never deploy), the secret vault and key derivation, and the REST permission boundary
 (`manage_options`). Anything that lets an unauthenticated visitor reach a deployment path is
-critical.
+critical. The one-shot URL bootstrap (`installer/puck-install-from-url.php`, §10) is also in
+scope: it runs *before* Puck is installed and can install a plugin, so its capability/nonce
+check, host allowlist and self-removal are security controls, not conveniences.
 
 ## 1. Authentication & Authorization
 
@@ -176,6 +178,10 @@ All external inputs are sanitized at the boundary:
 | Backup public access | `.htaccess` + `web.config` + `index.php` + unguessable directory token in the backup dir | Backups sit in web root; external storage not supported |
 | Salt rotation | Documented re-entry/re-verification flow (`Settings & Vault`) | A token whose plaintext was never recorded cannot be recovered |
 | Install from Git | Host allowlist (GitHub/GitLab/Bitbucket hosted domains), strict owner/repo/slug allowlist, target-exists refusal, sanitized archive, `auto_deploy`/`auto_push` off on install | Pasted URLs are hosted-only; the manual enterprise-URL field still accepts internal hosts |
+| Anonymous execution of the one-shot bootstrap (§10) | `install_plugins` + nonce on an admin-only handler; **no** `nopriv` handler; one-shot `puck_bootstrap_complete` option; self-unlink | If the unlink fails, privileged installer code and its hooks stay in `mu-plugins/` until an operator deletes the file; there is no `puck_logs` trail before activation |
+| SSRF through a pasted install URL (§10) | HTTPS-only + host allowlist: `github.com`, `codeload.github.com`, `objects.githubusercontent.com`, `githubusercontent.com`, `gitlab.com`, `bitbucket.org` | A compromised allowlisted host is still reachable; internal/self-hosted hosts are rejected by design, not verified safe |
+| Malicious or substituted bootstrap ZIP (§10) | Inline ZIP-structure validation + Puck identity header/canonical-file check, then core `Plugin_Upgrader` | No signature or checksum; identity fields are spoofable; no compression-ratio / zip-bomb check (same gap as `Puck_Archive_Sanitizer`) |
+| Overwriting an existing plugin via the bootstrap (§10) | Target-exists refusal | A stale or partially installed directory blocks the path until removed manually |
 
 ---
 
@@ -200,3 +206,65 @@ Before landing a change that touches security:
 - [ ] Is the existing encryption/decryption envelope format preserved for backward compatibility?
 - [ ] Have I checked that no plaintext token appears in `wp_localize_script` data, error messages, or logs?
 - [ ] If adding a new provider driver: is authentication handled through the SPI, not inline in managers?
+
+---
+
+## 10. One-shot URL bootstrap (`installer/puck-install-from-url.php`)
+
+WordPress core has no "install from URL" screen. To provide the literal paste-a-URL
+experience, this project ships a standalone file that is copied **once** into
+`wp-content/mu-plugins/puck-install-from-url.php`. It installs Puck itself on demand: it is
+not a normal plugin, not part of Puck's bootstrap, and not wired into `Puck_Plugin`. It removes
+itself after a successful install.
+
+### Threat model
+
+- **Anonymous execution.** The page installs a plugin, so an unauthenticated or cross-site
+  request must never reach it.
+- **SSRF.** A pasted URL is fetched by the server; unrestricted, it could probe or read from
+  internal services.
+- **Artifact substitution / malicious ZIP.** The package comes from a third party over the
+  network and may not be the artifact the operator expects, or may be a compression bomb.
+- **Overwrite.** A package whose slug matches an installed plugin could replace it.
+- **Self-removal failure.** If the web-server user cannot unlink the file, the privileged
+  handler persists.
+- **Multisite.** `mu-plugins` load network-wide, so the file is present on every site. The
+  handler runs in the current site's context and the one-shot option is per site: check which
+  site you are on, and delete the file everywhere after use.
+- **No audit trail before activation.** Puck's audit logger does not exist yet, so bootstrap
+  events cannot land in `puck_logs`.
+
+### Controls implemented
+
+- Capability check (`install_plugins`, not merely `manage_options`) plus a nonce, on an admin-only handler — there is **no**
+  `nopriv` handler reachable by an anonymous visitor.
+- HTTPS-only URLs and a strict exact-host allowlist (nine entries in `puck_bootstrap_allowed_hosts()`: the six hosted domains plus their `www.` variants); every other
+  host is rejected.
+- Inline ZIP-structure validation before handing the package to core, plus a Puck identity
+  header and canonical-file check, so an unrelated package is refused.
+- Installation through core `Plugin_Upgrader`, with a target-exists refusal — an existing
+  plugin directory is never overwritten.
+- Success is recorded in the `puck_bootstrap_complete` option, which suppresses the page;
+  the file then attempts to `unlink()` itself. Its hooks remain registered until the file is
+  actually removed. A failed unlink is reported to the operator as "delete this file manually"
+  rather than being hidden.
+- Diagnostics go to `error_log()` only — no dependency on Puck's audit table, which does not
+  exist until after activation.
+
+### Residual risks (accepted, not claimed safe)
+
+- **No signature or checksum verification.** Authenticity rests on HTTPS, the allowlisted
+  host and the inline identity checks. A compromised allowlisted host, a hostile CDN object,
+  or a ZIP that spoofs the identity header/canonical files can defeat them.
+- **No compression-ratio guard** in the inline validation — the same zip-bomb gap recorded for
+  `Puck_Archive_Sanitizer` in §7 applies here.
+- **A failed self-unlink leaves privileged code** in `mu-plugins/`; the site is then only as
+  safe as the operator's follow-through. See `DEPLOYMENT.md` §2 and `KNOWN_ISSUES.md`.
+- **No pre-activation audit trail.** Only `error_log()` records bootstrap failures; `puck_logs`
+  begins after Puck activates.
+- **`PUCK_DISABLE_SSL_VERIFY`** weakens the HTTPS guarantee if defined in `wp-config.php`,
+  because certificate verification is the main thing behind "HTTPS-only".
+- **Multisite:** the file is network-wide; verify the intended site before installing and
+  remove it from every site's `mu-plugins/` directory afterwards.
+
+The trade-offs and revisit conditions are recorded in `docs/DECISIONS.md` (ADR-23, ADR-24).

@@ -32,6 +32,17 @@ and Bitbucket are the platforms this release starts with.
   owner blockers (TASK-90).
 - **Real-WordPress install lane** (`tests/e2e/install-boot.php`) covering both
   entity types through the native upgraders (fixture driver, no credentials).
+- **Three documented install paths for Puck itself.** `DEPLOYMENT.md`, `README.md` and
+  `readme.txt` now describe the core **Plugins → Add New → Upload Plugin** path with the
+  canonical GitHub release ZIP URL pattern, a WP-CLI one-liner
+  (`wp plugin install '<url>' --activate`), and a one-shot "paste a URL" installer
+  (`installer/puck-install-from-url.php`, copied once to `wp-content/mu-plugins/`). The
+  bootstrap is out-of-band — not wired into `Puck_Plugin` — and unlinks itself on success
+  (manual deletion required if unlink fails). No release asset is published yet, so the URL is
+  presented as a pattern, not a live link (`docs/DECISIONS.md` ADR-23/ADR-24, `SECURITY.md` §10).
+- **UX:** the one-shot bootstrap adds a **Plugins → Install Puck from URL** screen; the docs
+  keep the existing menu names **Puck Sync** and **Tracked Repositories** accurate. The new
+  install paths and their safety/friction trade-offs are summarised in `DEPLOYMENT.md` §2.
 
 ### Fixed
 

@@ -2867,3 +2867,172 @@ body.toplevel_page_puck-push-pull #wpbody-content {
 		grid-template-columns: 1fr;
 	}
 }
+
+/* ------------------------------------------------------------------
+ * Add from Git — install UX feedback (hints, detection, progress, errors)
+ * --------------------------------------------------------------- */
+#puck_install_url_hint,
+.puck-install-hint {
+	display: block;
+	margin: 6px 0 0;
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--puck-text-muted);
+}
+
+#puck_install_detect,
+.puck-install-detect {
+	display: block;
+	min-height: 20px;
+	margin: 0;
+	padding-left: 10px;
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--puck-primary);
+	border-left: 3px solid var(--puck-emerald);
+}
+
+#puck_install_url_error,
+.puck-install-error-text {
+	display: block;
+	margin: 6px 0 0;
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--puck-rose);
+}
+
+#puck_install_advanced_toggle,
+.puck-install-advanced-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 0;
+	background: none;
+	border: 0;
+	font-family: inherit;
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--puck-primary);
+	text-decoration: underline;
+	cursor: pointer;
+}
+
+#puck_install_advanced_toggle:hover,
+.puck-install-advanced-toggle:hover {
+	color: var(--puck-primary-hover);
+}
+
+#puck-install-advanced,
+.puck-install-advanced {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 18px;
+	padding: 18px;
+	background: var(--puck-surface-subtle);
+	border: 1px solid var(--puck-border);
+	border-radius: var(--puck-radius-md);
+}
+
+#puck-install-error,
+.puck-install-error-summary {
+	margin: 0;
+	padding: 12px 14px;
+	font-size: 13px;
+	line-height: 1.5;
+	text-align: left;
+	color: var(--puck-rose);
+	background: var(--puck-rose-light);
+	border-left: 3px solid var(--puck-rose);
+	border-radius: var(--puck-radius-sm);
+}
+
+/* Busy-state affordance; hidden until JS marks the button with .is-busy. */
+.puck-spinner {
+	display: none;
+	width: 14px;
+	height: 14px;
+	box-sizing: border-box;
+	border: 2px solid var(--puck-emerald-light);
+	border-top-color: var(--puck-surface);
+	border-radius: 50%;
+	animation: puckSpin 0.7s linear infinite;
+}
+
+#puck-btn-install.is-busy .puck-spinner {
+	display: inline-block;
+}
+
+#puck-install-status.puck-install-progress {
+	color: var(--puck-amber);
+}
+
+/* Static dot keeps progress legible when motion is reduced. */
+#puck-install-status.puck-install-progress::before {
+	content: '';
+	display: inline-block;
+	width: 8px;
+	height: 8px;
+	margin-right: 6px;
+	vertical-align: middle;
+	background: var(--puck-amber);
+	border-radius: 50%;
+}
+
+/* Class-level display rules would otherwise beat the UA [hidden] rule. */
+#puck_install_url_hint[hidden],
+.puck-install-hint[hidden],
+#puck_install_detect[hidden],
+.puck-install-detect[hidden],
+#puck_install_url_error[hidden],
+.puck-install-error-text[hidden],
+#puck-install-advanced[hidden],
+.puck-install-advanced[hidden],
+#puck-install-error[hidden],
+.puck-install-error-summary[hidden] {
+	display: none;
+}
+
+.puck-btn:disabled,
+.puck-btn[disabled] {
+	opacity: 0.55;
+	cursor: default;
+}
+
+.puck-btn:disabled:hover,
+.puck-btn[disabled]:hover {
+	transform: none;
+}
+
+/* Every added affordance keeps a visible, token-based focus ring. */
+.puck-btn:focus-visible,
+#puck_install_advanced_toggle:focus-visible,
+.puck-install-advanced-toggle:focus-visible,
+.puck-add-theme-from-git:focus-visible,
+.puck-add-plugin-from-git:focus-visible,
+.puck-modal-close:focus-visible {
+	outline: 2px solid var(--puck-primary);
+	outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.puck-spinner {
+		animation: none;
+		width: 8px;
+		height: 8px;
+		border: 0;
+		border-radius: 50%;
+		background: var(--puck-surface);
+	}
+}
+
+/* Keep the submit button and its status readable on narrow phones. */
+@media screen and (max-width: 520px) {
+	.puck-install-actions {
+		flex-direction: column;
+		align-items: stretch;
+	}
+
+	#puck-btn-install {
+		width: 100%;
+	}
+}

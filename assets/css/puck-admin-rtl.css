@@ -55,3 +55,29 @@
 	border-left: 0;
 	border-right: 3px solid var(--puck-primary);
 }
+
+/* Install UX accents and inline affordances follow the reading direction. */
+#puck_install_detect,
+.puck-install-detect {
+	padding-left: 0;
+	padding-right: 10px;
+	border-left: 0;
+	border-right: 3px solid var(--puck-emerald);
+}
+
+#puck-install-error,
+.puck-install-error-summary {
+	text-align: right;
+	border-left: 0;
+	border-right: 3px solid var(--puck-rose);
+}
+
+#puck-install-status.puck-install-progress::before {
+	margin-right: 0;
+	margin-left: 6px;
+}
+
+/* Spinner rotation follows the reading direction. */
+.puck-spinner {
+	animation-direction: reverse;
+}

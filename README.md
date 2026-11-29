@@ -65,13 +65,36 @@ Every provider talks to an HTTP API through WordPress's HTTP layer. The plugin n
 
 ## Installation
 
-**From the admin UI:** Plugins → Add New → Upload Plugin → choose the zip → Activate.
+The same release ZIP can be installed three ways:
 
-**From WP-CLI:**
+1. **Safe default — core Upload Plugin.** Download the release ZIP, then in wp-admin go to
+   **Plugins → Add New → Upload Plugin**, choose the ZIP, click **Install Now**, then
+   **Activate Plugin**. WordPress core does the install; no extra code runs on the server and
+   nothing is left behind.
+2. **WP-CLI one-liner (shell access required).**
+   ```bash
+   wp plugin install '<canonical release zip URL>' --activate
+   ```
+3. **One-shot "paste a URL" installer (no shell).** WordPress core has no install-from-URL
+   screen, so this path requires one file placed by hand: copy
+   `installer/puck-install-from-url.php` to
+   `wp-content/mu-plugins/puck-install-from-url.php`, open **Plugins → Install Puck from
+   URL**, paste the release ZIP URL and click **Install**. It is a one-shot bootstrap, not a
+   normal plugin, and removes itself on success — **delete the file manually if it cannot
+   unlink itself**. It accepts only HTTPS ZIP URLs on
+   `github.com`, `codeload.github.com`, `objects.githubusercontent.com`,
+   `githubusercontent.com`, `gitlab.com` and `bitbucket.org`; every other host is rejected.
+   `SECURITY.md` documents the threat model and residual risks.
 
-```bash
-wp plugin install puck-push-pull.zip --activate
-```
+When a release is published the distributable is a GitHub release asset. The URL pattern for
+this repository is
+`https://github.com/aman-ali07/Puck-Push-Pull/releases/download/v<version>/puck-push-pull-<version>.zip`
+(for example `https://github.com/aman-ali07/Puck-Push-Pull/releases/download/v1.1.1/puck-push-pull-1.1.1.zip`).
+**No release asset is published yet** — substitute the real URL from the repository's Releases
+page when one exists rather than assuming the pattern is a live link.
+
+From a local checkout you can still use `wp plugin install puck-push-pull.zip --activate`, or
+copy the plugin directory into `wp-content/plugins/` and activate it.
 
 Activation creates three tables (`{prefix}puck_logs`, `{prefix}puck_manifests`,
 `{prefix}puck_webhook_events`), records the schema version, seeds default settings, and — if a

@@ -104,7 +104,7 @@ class Puck_Admin {
 		$custom = sprintf(
 			'<a href="%s" style="color:#059669;font-weight:600;">%s</a>',
 			esc_url( admin_url( 'admin.php?page=' . self::PAGE_SLUG ) ),
-			esc_html__( 'Git Sync Studio', 'puck-push-pull' )
+			esc_html__( 'Puck Sync', 'puck-push-pull' )
 		);
 		array_unshift( $links, $custom );
 		return $links;
@@ -181,60 +181,80 @@ class Puck_Admin {
 
 		$is_theme = 'theme' === $type;
 		$heading  = $is_theme ? __( 'Add Theme from Git', 'puck-push-pull' ) : __( 'Add Plugin from Git', 'puck-push-pull' );
+		$submit   = $is_theme ? __( 'Install theme', 'puck-push-pull' ) : __( 'Install plugin', 'puck-push-pull' );
+		$overview = admin_url( 'admin.php?page=' . self::PAGE_SLUG );
 		?>
 		<div class="puck-wrap">
 			<div class="puck-card puck-install-card">
 				<header class="puck-card-header">
 					<h1><?php echo esc_html( $heading ); ?></h1>
 					<p class="puck-install-intro">
-						<?php esc_html_e( 'Install a theme or plugin by pasting its repository URL. Direct install supports GitHub, GitLab and Bitbucket — the launch platforms — while the full provider set stays available in the Connect Repository flow.', 'puck-push-pull' ); ?>
+						<?php esc_html_e( 'Paste a GitHub, GitLab or Bitbucket repository URL to install a theme or plugin. Everything else is optional. To track something already installed, use Connect Repository in Puck Sync.', 'puck-push-pull' ); ?>
+					</p>
+					<p class="puck-install-intro">
+						<a href="<?php echo esc_url( $overview ); ?>"><?php esc_html_e( 'Already installed? Connect an existing theme or plugin', 'puck-push-pull' ); ?></a>
 					</p>
 				</header>
 
 				<form id="puck-install-form" data-type="<?php echo esc_attr( $type ); ?>" class="puck-form">
 					<div class="puck-install-grid">
-						<div class="puck-field-group puck-install-field">
+						<div class="puck-field-group puck-install-field puck-install-url-field">
 							<label for="puck_install_url"><?php esc_html_e( 'Repository URL', 'puck-push-pull' ); ?> <span class="puck-required">*</span></label>
-							<input type="text" id="puck_install_url" name="url" class="puck-input" placeholder="https://github.com/owner/repo" />
+							<input type="url" id="puck_install_url" name="url" class="puck-input" placeholder="https://github.com/owner/repo" required spellcheck="false" autocomplete="url" aria-describedby="puck_install_url_hint puck_install_url_error" />
+							<p id="puck_install_url_hint" class="puck-install-hint"><?php esc_html_e( 'Paste a GitHub, GitLab or Bitbucket repository URL. We read the provider, owner and name from it.', 'puck-push-pull' ); ?></p>
+							<p id="puck_install_detect" class="puck-install-detect" aria-live="polite"></p>
+							<p id="puck_install_url_error" class="puck-install-error-text" role="alert" hidden></p>
 						</div>
+					</div>
 
+					<button type="button" id="puck_install_advanced_toggle" class="puck-install-advanced-toggle" aria-expanded="false" aria-controls="puck-install-advanced"><?php esc_html_e( 'Adjust repository details', 'puck-push-pull' ); ?></button>
+
+					<div id="puck-install-advanced" class="puck-install-advanced" hidden>
 						<div class="puck-field-group puck-install-field">
 							<label for="puck_install_provider"><?php esc_html_e( 'Provider', 'puck-push-pull' ); ?></label>
 							<select id="puck_install_provider" name="provider" class="puck-select">
+								<option value=""><?php esc_html_e( 'Detect from URL', 'puck-push-pull' ); ?></option>
 								<option value="github"><?php esc_html_e( 'GitHub', 'puck-push-pull' ); ?></option>
 								<option value="gitlab"><?php esc_html_e( 'GitLab', 'puck-push-pull' ); ?></option>
 								<option value="bitbucket"><?php esc_html_e( 'Bitbucket', 'puck-push-pull' ); ?></option>
 							</select>
+							<p class="puck-install-hint"><?php esc_html_e( 'We detect this from the URL. Change it only if we picked the wrong platform.', 'puck-push-pull' ); ?></p>
 						</div>
 
 						<div class="puck-field-group puck-install-field">
 							<label for="puck_install_owner"><?php esc_html_e( 'Repository Owner', 'puck-push-pull' ); ?></label>
 							<input type="text" id="puck_install_owner" name="owner" class="puck-input" />
+							<p class="puck-install-hint"><?php esc_html_e( 'Filled from the URL. GitLab groups can be written as group/subgroup.', 'puck-push-pull' ); ?></p>
 						</div>
 
 						<div class="puck-field-group puck-install-field">
 							<label for="puck_install_repo_name"><?php esc_html_e( 'Repository Name', 'puck-push-pull' ); ?></label>
 							<input type="text" id="puck_install_repo_name" name="repo_name" class="puck-input" />
+							<p class="puck-install-hint"><?php esc_html_e( 'Filled from the URL.', 'puck-push-pull' ); ?></p>
 						</div>
 
 						<div class="puck-field-group puck-install-field">
 							<label for="puck_install_branch"><?php esc_html_e( 'Branch', 'puck-push-pull' ); ?></label>
-							<input type="text" id="puck_install_branch" name="branch" class="puck-input" value="main" />
+							<input type="text" id="puck_install_branch" name="branch" class="puck-input" />
+							<p class="puck-install-hint"><?php esc_html_e( 'Use your repository\'s default branch. Change this if it is master or another name.', 'puck-push-pull' ); ?></p>
 						</div>
 
 						<div class="puck-field-group puck-install-field">
 							<label for="puck_install_name"><?php esc_html_e( 'Display Name (optional)', 'puck-push-pull' ); ?></label>
 							<input type="text" id="puck_install_name" name="name" class="puck-input" />
+							<p class="puck-install-hint"><?php esc_html_e( 'Optional. Defaults to the repository name.', 'puck-push-pull' ); ?></p>
 						</div>
 
 						<div class="puck-field-group puck-install-field">
 							<label for="puck_install_slug"><?php esc_html_e( 'Directory Slug (optional)', 'puck-push-pull' ); ?></label>
 							<input type="text" id="puck_install_slug" name="slug" class="puck-input" />
+							<p class="puck-install-hint"><?php esc_html_e( 'Optional. Folder name; defaults to the repository name. Existing folders are never overwritten.', 'puck-push-pull' ); ?></p>
 						</div>
 
 						<div class="puck-field-group puck-install-field">
 							<label for="puck_install_token"><?php esc_html_e( 'Access Token (optional)', 'puck-push-pull' ); ?></label>
 							<input type="password" id="puck_install_token" name="token" class="puck-input" autocomplete="off" />
+							<p class="puck-install-hint"><?php esc_html_e( 'Required for private repositories. Stored encrypted; needs read access.', 'puck-push-pull' ); ?></p>
 						</div>
 					</div>
 
@@ -244,11 +264,13 @@ class Puck_Admin {
 
 					<div class="puck-install-actions">
 						<button type="submit" id="puck-btn-install" class="puck-btn puck-btn-primary puck-btn-lg">
-							<span class="dashicons dashicons-download"></span>
-							<?php echo esc_html( $heading ); ?>
+							<span class="dashicons dashicons-download" aria-hidden="true"></span>
+							<?php echo esc_html( $submit ); ?>
+							<span class="puck-spinner" aria-hidden="true"></span>
 						</button>
 						<span id="puck-install-status" role="status" aria-live="polite"></span>
 					</div>
+					<p id="puck-install-error" class="puck-install-error-summary" role="alert" hidden></p>
 				</form>
 			</div>
 		</div>
@@ -546,22 +568,26 @@ class Puck_Admin {
 					'installedPlugins' => $this->registry->get_installed_plugins_list(),
 					'installedThemes'  => $this->registry->get_installed_themes_list(),
 					'strings'          => array(
-						'confirmDelete'   => __( 'Are you sure you want to remove this repository from Puck?', 'puck-push-pull' ),
-						'confirmPull'     => __( 'Deploy the latest remote commit to your site now?', 'puck-push-pull' ),
-						'confirmPush'     => __( 'Commit and push local changes to remote repository?', 'puck-push-pull' ),
-						'confirmRollback' => __( 'Roll back this theme/plugin to the previous backup snapshot?', 'puck-push-pull' ),
-						'editRepository'  => __( 'Configure Repository', 'puck-push-pull' ),
-						'testing'         => __( 'Testing connection...', 'puck-push-pull' ),
-						'deploying'       => __( 'Deploying update...', 'puck-push-pull' ),
-						'pushing'         => __( 'Pushing to remote...', 'puck-push-pull' ),
-						'checking'        => __( 'Checking updates...', 'puck-push-pull' ),
-						'rotateAction'    => __( 'Re-encrypt and re-verify', 'puck-push-pull' ),
-						'rotating'        => __( 'Re-encrypting and verifying...', 'puck-push-pull' ),
-						'rotateNone'      => __( 'Enter a token for at least one repository.', 'puck-push-pull' ),
-						'rotateVerified'  => __( 'token stored and the connection verified.', 'puck-push-pull' ),
-						'rotateRejected'  => __( 'token stored, but the provider rejected it:', 'puck-push-pull' ),
-						'rotateNotSaved'  => __( 'token could not be stored:', 'puck-push-pull' ),
-						'rotateFailed'    => __( 'The recovery request failed.', 'puck-push-pull' ),
+						'confirmDelete'      => __( 'Are you sure you want to remove this repository from Puck?', 'puck-push-pull' ),
+						'confirmPull'        => __( 'Deploy the latest remote commit to your site now?', 'puck-push-pull' ),
+						'confirmPush'        => __( 'Commit and push local changes to remote repository?', 'puck-push-pull' ),
+						'confirmRollback'    => __( 'Roll back this theme/plugin to the previous backup snapshot?', 'puck-push-pull' ),
+						'editRepository'     => __( 'Configure Repository', 'puck-push-pull' ),
+						'connectRepository'  => __( 'Connect Git Repository', 'puck-push-pull' ),
+						'testing'            => __( 'Testing connection...', 'puck-push-pull' ),
+						'deploying'          => __( 'Deploying update...', 'puck-push-pull' ),
+						'pushing'            => __( 'Pushing to remote...', 'puck-push-pull' ),
+						'checking'           => __( 'Checking updates...', 'puck-push-pull' ),
+						'checkingChanges'    => __( 'Checking changes...', 'puck-push-pull' ),
+						'noChanges'          => __( 'No local changes to push.', 'puck-push-pull' ),
+						'pushConfigProgress' => __( 'Updating puck.json...', 'puck-push-pull' ),
+						'rotateAction'       => __( 'Re-encrypt and re-verify', 'puck-push-pull' ),
+						'rotating'           => __( 'Re-encrypting and verifying...', 'puck-push-pull' ),
+						'rotateNone'         => __( 'Enter a token for at least one repository.', 'puck-push-pull' ),
+						'rotateVerified'     => __( 'token stored and the connection verified.', 'puck-push-pull' ),
+						'rotateRejected'     => __( 'token stored, but the provider rejected it:', 'puck-push-pull' ),
+						'rotateNotSaved'     => __( 'token could not be stored:', 'puck-push-pull' ),
+						'rotateFailed'       => __( 'The recovery request failed.', 'puck-push-pull' ),
 					),
 				)
 			);
@@ -592,14 +618,32 @@ class Puck_Admin {
 				'puck-admin-js',
 				'puckInstallData',
 				array(
-					'restUrl'   => esc_url_raw( rest_url( 'puck/v1/admin' ) ),
-					'nonce'     => wp_create_nonce( 'wp_rest' ),
-					'providers' => $providers,
-					'strings'   => array(
-						'installing' => __( 'Installing from Git...', 'puck-push-pull' ),
-						'success'    => __( 'Installed successfully.', 'puck-push-pull' ),
-						'error'      => __( 'Installation failed.', 'puck-push-pull' ),
-						'pushConfig' => __( 'Puck: update puck.json', 'puck-push-pull' ),
+					'restUrl'     => esc_url_raw( rest_url( 'puck/v1/admin' ) ),
+					'nonce'       => wp_create_nonce( 'wp_rest' ),
+					'providers'   => $providers,
+					'overviewUrl' => esc_url_raw( admin_url( 'admin.php?page=' . self::PAGE_SLUG ) ),
+					'strings'     => array(
+						'installing'           => __( 'Installing from Git...', 'puck-push-pull' ),
+						'success'              => __( 'Installed successfully.', 'puck-push-pull' ),
+						'error'                => __( 'Installation failed.', 'puck-push-pull' ),
+						'pushConfig'           => __( 'Puck: update puck.json', 'puck-push-pull' ),
+						'enterUrl'             => __( 'Enter a repository URL to install.', 'puck-push-pull' ),
+						'unsupportedHost'      => __( 'Use a GitHub, GitLab or Bitbucket repository URL.', 'puck-push-pull' ),
+						'readingInstalling'    => __( 'Reading repository details and installing...', 'puck-push-pull' ),
+						// translators: %1$s: provider name, %2$s: owner or group, %3$s: repository name.
+						'detected'             => __( 'Detected: %1$s · %2$s/%3$s', 'puck-push-pull' ),
+						// translators: %1$s: installed theme slug.
+						'installedTheme'       => __( 'Theme "%1$s" installed successfully.', 'puck-push-pull' ),
+						// translators: %1$s: installed plugin slug.
+						'installedPlugin'      => __( 'Plugin "%1$s" installed successfully.', 'puck-push-pull' ),
+						'activateTheme'        => __( 'Activate theme', 'puck-push-pull' ),
+						'activatePlugin'       => __( 'Activate plugin', 'puck-push-pull' ),
+						'viewOverview'         => __( 'View in Puck Sync', 'puck-push-pull' ),
+						'targetExistsHint'     => __( 'That folder already exists. Open Adjust repository details and choose a different directory slug.', 'puck-push-pull' ),
+						'connectionFailedHint' => __( 'Check the repository URL and, for private repositories, add an access token under Adjust repository details.', 'puck-push-pull' ),
+						'pushConfigProgress'   => __( 'Updating puck.json...', 'puck-push-pull' ),
+						'checkingChanges'      => __( 'Checking changes...', 'puck-push-pull' ),
+						'noChanges'            => __( 'No local changes to push.', 'puck-push-pull' ),
 					),
 				)
 			);
@@ -751,13 +795,16 @@ class Puck_Admin {
 					<?php if ( empty( $repositories ) ) : ?>
 						<div class="puck-card puck-empty-card">
 							<div class="puck-empty-icon">
-								<span class="dashicons dashicons-cloud"></span>
+								<span class="dashicons dashicons-cloud" aria-hidden="true"></span>
 							</div>
-							<h3><?php esc_html_e( 'No Connected Repositories Yet', 'puck-push-pull' ); ?></h3>
-							<p><?php esc_html_e( 'Connect your plugins (like Juliet Just Masks or custom plugins) or your active theme to GitHub, GitLab, Bitbucket, Gitea, or Azure DevOps to enable bidirectional continuous deployment.', 'puck-push-pull' ); ?></p>
+							<h3><?php esc_html_e( 'Nothing tracked yet', 'puck-push-pull' ); ?></h3>
+							<p><?php esc_html_e( 'Track a theme or plugin you already have installed to push local changes and deploy updates from Git. Or install one straight from a repository URL.', 'puck-push-pull' ); ?></p>
 							<button type="button" class="puck-btn puck-btn-primary puck-btn-lg" id="puck-btn-empty-add">
-								<?php esc_html_e( 'Connect Your First Plugin or Theme', 'puck-push-pull' ); ?>
+								<?php esc_html_e( 'Connect an installed theme or plugin', 'puck-push-pull' ); ?>
 							</button>
+							<a href="<?php echo esc_url( admin_url( 'admin.php?page=puck-add-theme' ) ); ?>" class="puck-btn puck-btn-subtle puck-btn-lg">
+								<?php esc_html_e( 'Install a theme or plugin from Git', 'puck-push-pull' ); ?>
+							</a>
 						</div>
 					<?php else : ?>
 						<!-- Entity Filter Bar (All / Plugins / Themes) -->
@@ -976,8 +1023,8 @@ class Puck_Admin {
 									<!-- Differential Inspector Area -->
 									<div id="puck-diff-container" data-id="<?php echo esc_attr( $selected_repo['id'] ); ?>">
 										<div class="puck-loading-spinner">
-											<span class="dashicons dashicons-update spin"></span>
-											<?php esc_html_e( 'Scanning directory SHA-256 hashes against baseline manifest...', 'puck-push-pull' ); ?>
+											<span class="dashicons dashicons-update spin" aria-hidden="true"></span>
+											<?php esc_html_e( 'Checking changes...', 'puck-push-pull' ); ?>
 										</div>
 									</div>
 
@@ -1008,7 +1055,7 @@ class Puck_Admin {
 											<div class="puck-field-group puck-field-force-push">
 												<label class="puck-checkbox-label">
 													<input type="checkbox" name="force" value="1" />
-													<span><?php esc_html_e( 'Force Push (Bypass Divergence Guard)', 'puck-push-pull' ); ?></span>
+													<span><?php esc_html_e( 'Force push (overwrite remote history)', 'puck-push-pull' ); ?></span>
 												</label>
 											</div>
 										</div>
@@ -1180,7 +1227,7 @@ class Puck_Admin {
 
 		<!-- MODAL: ADD / EDIT REPOSITORY -->
 		<div id="puck-repo-modal" class="puck-modal-backdrop" style="display:none;">
-			<div class="puck-modal-window">
+			<div class="puck-modal-window" role="dialog" aria-modal="true" aria-labelledby="puck-modal-title" tabindex="-1">
 				<div class="puck-modal-header">
 					<h3 id="puck-modal-title"><?php esc_html_e( 'Connect Git Repository', 'puck-push-pull' ); ?></h3>
 					<button type="button" class="puck-modal-close">&times;</button>
@@ -1209,7 +1256,7 @@ class Puck_Admin {
 									<?php endforeach; ?>
 								</optgroup>
 							</select>
-							<small class="puck-hint"><?php esc_html_e( 'Selecting an installed item fills the slug, name, and main file automatically.', 'puck-push-pull' ); ?></small>
+							<small class="puck-hint"><?php esc_html_e( 'Fills the type, directory slug, repository name and main plugin file. You still need the repository URL; add a token for private repositories.', 'puck-push-pull' ); ?></small>
 						</div>
 
 						<div class="puck-form-row">

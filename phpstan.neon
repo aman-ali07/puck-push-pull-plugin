@@ -27,5 +27,6 @@ parameters:
     paths:
         - includes
         - providers
+        - installer
         - puck-push-pull.php
         - uninstall.php

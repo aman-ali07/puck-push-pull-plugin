@@ -50,22 +50,16 @@
 				? puckNativeData.strings
 				: {};
 			var themeLabel = strings.addThemeFromGit || 'Add Theme from Git';
-			var pluginLabel = strings.addPluginFromGit || 'Add Plugin from Git';
 
+			// Themes allow a link before the browser. Plugins use the PHP admin
+			// notice instead: #the-list lives inside <tbody>, where an <a> would
+			// be invalid markup.
 			if ($('.theme-browser').length && !$('.puck-add-theme-from-git').length) {
 				$('<a>', {
 					'class': 'page-title-action puck-add-theme-from-git',
 					'href': 'admin.php?page=puck-add-theme',
 					'text': themeLabel
 				}).insertBefore($('.theme-browser').first());
-			}
-
-			if ($('#the-list').length && !$('.puck-add-plugin-from-git').length) {
-				$('<a>', {
-					'class': 'page-title-action puck-add-plugin-from-git',
-					'href': 'admin.php?page=puck-add-plugin',
-					'text': pluginLabel
-				}).insertBefore($('#the-list').first());
 			}
 		},
 
@@ -102,8 +96,8 @@
 			var isUpdate = !!repo.has_update;
 			var statusClass = isUpdate ? 'puck-native-has-update' : 'puck-native-in-sync';
 			var badgeClass = isUpdate ? 'puck-badge-amber' : 'puck-badge-emerald';
-			var statusText = isUpdate ? 'Update' : 'In Sync';
-			var btnText = isUpdate ? puckNativeData.strings.deployUpdate : 'Update';
+			var statusText = isUpdate ? puckNativeData.strings.updateReady : puckNativeData.strings.inSync;
+			var btnText = isUpdate ? puckNativeData.strings.deployUpdate : puckNativeData.strings.deployLatest;
 
 			var html = [
 				'<div class="puck-native-sync-card ' + statusClass + '" data-id="' + repo.id + '">',
@@ -120,7 +114,7 @@
 					'</div>',
 					'<div class="puck-native-pill-action">',
 						'<button type="button" class="puck-btn puck-btn-xs puck-btn-primary puck-native-btn-deploy" data-id="' + repo.id + '" title="' + (isUpdate ? 'Deploy update from Git' : 'Update / Pull latest commit') + '">',
-							'<span class="dashicons dashicons-download"></span> ',
+							'<span class="dashicons dashicons-download" aria-hidden="true"></span> ',
 							btnText,
 						'</button>',
 					'</div>',
@@ -173,7 +167,7 @@
 							'<span class="puck-badge ' + statusClass + '"><span class="puck-dot"></span> ' + statusText + '</span>',
 							'<span class="puck-native-meta">' + repo.provider + ' &bull; <code>' + repo.branch + '</code></span>',
 							'<button type="button" class="puck-btn puck-btn-xs puck-btn-secondary puck-native-btn-deploy" data-id="' + repo.id + '">',
-								'<span class="dashicons dashicons-download"></span> ' + (isUpdate ? puckNativeData.strings.deployUpdate : puckNativeData.strings.deployLatest),
+								'<span class="dashicons dashicons-download" aria-hidden="true"></span> ' + (isUpdate ? puckNativeData.strings.deployUpdate : puckNativeData.strings.deployLatest),
 							'</button>',
 						'</div>'
 					].join('');
@@ -208,7 +202,7 @@
 								'<span class="puck-dot"></span> Puck Sync: ' + statusText,
 							'</span>',
 							'<button type="button" class="puck-btn puck-btn-xs puck-btn-secondary puck-native-btn-deploy" data-id="' + repo.id + '">',
-								'<span class="dashicons dashicons-download"></span> ' + (isUpdate ? puckNativeData.strings.deployUpdate : puckNativeData.strings.deployLatest),
+								'<span class="dashicons dashicons-download" aria-hidden="true"></span> ' + (isUpdate ? puckNativeData.strings.deployUpdate : puckNativeData.strings.deployLatest),
 							'</button>',
 						'</div>'
 					].join('');
@@ -252,7 +246,8 @@
 				var repoId = $btn.attr('data-id');
 				if (!repoId) return;
 
-				$btn.prop('disabled', true).html('<span class="dashicons dashicons-update spin"></span> ' + puckNativeData.strings.deploying);
+				var originalHtml = $btn.html();
+				$btn.prop('disabled', true).html('<span class="dashicons dashicons-update spin" aria-hidden="true"></span> ' + puckNativeData.strings.deploying);
 
 				$.ajax({
 					url: puckNativeData.restUrl + '/pull',
@@ -263,7 +258,7 @@
 					contentType: 'application/json',
 					data: JSON.stringify({ repo_id: repoId }),
 					success: function() {
-						$btn.html('<span class="dashicons dashicons-yes"></span> Done!');
+						$btn.html('<span class="dashicons dashicons-yes" aria-hidden="true"></span> ' + puckNativeData.strings.successDeploy);
 						setTimeout(function() {
 							location.reload();
 						}, 600);
@@ -271,7 +266,7 @@
 					error: function(xhr) {
 						var msg = (xhr.responseJSON && xhr.responseJSON.error) ? xhr.responseJSON.error : puckNativeData.strings.errorDeploy;
 						alert('Error: ' + msg);
-						$btn.prop('disabled', false).html('<span class="dashicons dashicons-download"></span> Deploy Update');
+						$btn.prop('disabled', false).html(originalHtml);
 					}
 				});
 			});

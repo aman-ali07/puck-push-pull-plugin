@@ -48,6 +48,7 @@ vendor/
 .gitignore
 .distignore
 .freebuff/
+.claude/
 *.zip
 *.tar
 *.tar.gz

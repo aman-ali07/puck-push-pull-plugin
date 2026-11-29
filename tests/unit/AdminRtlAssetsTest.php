@@ -37,6 +37,11 @@ final class AdminRtlAssetsTest extends TestCase {
 		'.puck-native-sync-card',
 		'.puck-native-overlay-bar',
 		'.puck-native-plugin-badge',
+		'.puck-install-note',
+		'.puck-install-detect',
+		'.puck-install-error-summary',
+		'.puck-install-progress',
+		'.puck-spinner',
 	);
 
 	/**
